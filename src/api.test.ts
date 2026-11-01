@@ -163,7 +163,19 @@ describe('FastAPI client contracts', () => {
     const detail = { run, spans: [{ id: 'span-obs', run_id: 'run-obs', parent_id: null, usage: null, metadata: { full_snapshot_captured: true }, context_snapshot: contextSnapshot }] }
     const summary = { run_count: 1, success_rate: 100, total_tokens: 0, unknown_usage_count: 1, status_counts: { succeeded: 1 }, trend: [], slow_spans: [] }
     const errors = [{ id: 'error-obs', run_id: 'run-obs', span_id: 'span-obs', code: 'USAGE_UNAVAILABLE', count: 1 }]
-    const groups = [{ ...errors[0], count: 3, affected_run_count: 2, first_occurred_at: '2026-10-30T12:00:00Z', last_occurred_at: '2026-10-31T12:00:00Z' }]
+    const groups = [{
+      ...errors[0],
+      count: 3,
+      affected_run_count: 2,
+      affected_document_count: 0,
+      affected_knowledge_count: 0,
+      activity_id: null,
+      knowledge_base_id: null,
+      document_id: null,
+      stage: null,
+      first_occurred_at: '2026-10-30T12:00:00Z',
+      last_occurred_at: '2026-10-31T12:00:00Z',
+    }]
     fetchMock
       .mockResolvedValueOnce(jsonResponse([run]))
       .mockResolvedValueOnce(jsonResponse(detail))

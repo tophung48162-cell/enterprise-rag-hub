@@ -934,7 +934,15 @@ test('联机观测读取构建 Trace、完整对话快照、异常与未知用�
     status: 200, contentType: 'application/json', body: JSON.stringify([{
       id: 'error-real-latest', run_id: 'run-real-unknown', span_id: 'llm-run-real-unknown', category: '可观测自身', severity: 'error',
       code: 'USAGE_UNAVAILABLE', message: '最近一次真实用量缺失。', fingerprint: 'chat/usage_unavailable',
-      count: 3, affected_run_count: 2, first_occurred_at: '2026-10-30T12:00:00Z', last_occurred_at: now, retryable: false,
+      count: 3, affected_run_count: 2, affected_document_count: 0, affected_knowledge_count: 0,
+      activity_id: null, knowledge_base_id: null, document_id: null, stage: null,
+      first_occurred_at: '2026-10-30T12:00:00Z', last_occurred_at: now, retryable: false,
+    }, {
+      id: 'activity-chunk-failed', run_id: null, span_id: null, category: '知识入库', severity: 'error',
+      code: 'INVALID_CHUNK_OVERLAP', message: '重叠长度必须小于目标分块长度', fingerprint: 'knowledge/chunk/invalid_chunk_overlap',
+      count: 2, affected_run_count: 0, affected_document_count: 1, affected_knowledge_count: 1,
+      activity_id: 'activity-chunk-failed', knowledge_base_id: 'kb-real', document_id: 'doc-real', stage: 'chunk',
+      first_occurred_at: now, last_occurred_at: now, retryable: false,
     }]),
   }))
 
@@ -988,6 +996,22 @@ test('联机观测读取构建 Trace、完整对话快照、异常与未知用�
   await expect(page.locator('.obs-usage-panel')).toContainText('未提供')
   await page.getByRole('tab', { name: '调用上下文' }).click()
   await expect(page.locator('.obs-context-panel')).toContainText('历史 Run 未采集完整快照')
+
+  await page.goto('/observability/errors')
+  const knowledgeRow = page.locator('tbody tr.ant-table-row').filter({ hasText: 'knowledge/chunk/invalid_chunk_overlap' })
+  await expect(knowledgeRow).toContainText('知识入库')
+  await expect(knowledgeRow.getByRole('button', { name: '查看知识库' })).toBeVisible()
+  await expect(knowledgeRow.getByRole('button', { name: '定位 Trace' })).toHaveCount(0)
+  await knowledgeRow.getByRole('button', { name: '详情', exact: true }).click()
+  const knowledgeDrawer = page.locator('.ant-drawer:visible')
+  await expect(knowledgeDrawer).toContainText('1 个（按文档去重）')
+  await expect(knowledgeDrawer).toContainText('1 个（按知识库去重）')
+  await expect(knowledgeDrawer).toContainText('activity-chunk-failed')
+  await expect(knowledgeDrawer).toContainText('doc-real')
+  await expect(knowledgeDrawer).toContainText('未关联（知识入库活动）')
+  await expect(knowledgeDrawer.getByRole('button', { name: '定位 Trace' })).toHaveCount(0)
+  await knowledgeDrawer.getByRole('button', { name: '查看知识库' }).click()
+  await expect(page).toHaveURL(/\/knowledge\/kb-real\?tab=chunks$/)
 
   await page.goto('/observability')
   await expect(page.locator('.obs-metrics-grid')).toContainText('36')

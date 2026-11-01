@@ -22,6 +22,7 @@ from tests.test_chat import (  # noqa: F401
     sse_events,
 )
 from tests.test_indexing import FakeGateway, create_version, prepare_chunks
+from tests.test_knowledge import preview, upload
 
 
 def test_successful_chat_exposes_real_trace_tree_and_usage(client, conversation):  # noqa: F811
@@ -348,3 +349,50 @@ def test_error_groups_aggregate_chat_and_build_events(client, conversation, know
     raw_events = client.get("/api/v1/observability/errors").json()
     assert len(raw_events) == 4
     assert all(event["count"] == 1 for event in raw_events)
+
+
+def test_error_groups_include_failed_knowledge_activities_without_fabricated_runs(
+    client,
+    knowledge_base,  # noqa: F811
+):
+    uploaded = upload(client, knowledge_base)
+    assert uploaded.status_code == 201
+    document = uploaded.json()
+
+    unsupported = upload(client, knowledge_base, content=b"plain text", name="说明.txt")
+    assert unsupported.status_code == 415
+    for _ in range(2):
+        invalid = preview(client, document, chunk_size=100, chunk_overlap=100)
+        assert invalid.status_code == 422
+
+    response = client.get("/api/v1/observability/errors/groups")
+    assert response.status_code == 200, response.text
+    groups = {item["fingerprint"]: item for item in response.json()}
+
+    chunk = groups["knowledge/chunk/invalid_chunk_overlap"]
+    assert chunk["count"] == 2
+    assert chunk["affected_run_count"] == 0
+    assert chunk["affected_document_count"] == 1
+    assert chunk["affected_knowledge_count"] == 1
+    assert chunk["category"] == "知识入库"
+    assert chunk["severity"] == "error"
+    assert chunk["run_id"] is None
+    assert chunk["span_id"] is None
+    assert chunk["activity_id"]
+    assert chunk["knowledge_base_id"] == knowledge_base["id"]
+    assert chunk["document_id"] == document["id"]
+    assert chunk["stage"] == "chunk"
+    assert chunk["retryable"] is False
+
+    failed_upload = groups["knowledge/upload/document_format_unsupported"]
+    assert failed_upload["count"] == 1
+    assert failed_upload["affected_run_count"] == 0
+    assert failed_upload["affected_document_count"] == 0
+    assert failed_upload["affected_knowledge_count"] == 1
+    assert failed_upload["run_id"] is None
+    assert failed_upload["activity_id"]
+    assert failed_upload["knowledge_base_id"] == knowledge_base["id"]
+    assert failed_upload["document_id"] is None
+    assert failed_upload["stage"] == "upload"
+
+    assert client.get("/api/v1/observability/errors").json() == []

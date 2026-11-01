@@ -25,6 +25,12 @@ import './observability.css'
 
 const number = (value: number) => value.toLocaleString('zh-CN')
 const money = (value: number | null, currency = '¥') => value === null ? '未知' : `${currency}${value.toFixed(4)}`
+const errorTarget = (error: ObservabilityError) => {
+  if (error.knowledgeBaseId) return `/knowledge/${error.knowledgeBaseId}${error.stage === 'chunk' ? '?tab=chunks' : ''}`
+  if (error.runId) return `/observability/runs/${error.runId}${error.spanId ? `?span=${error.spanId}` : ''}`
+  return '/observability/errors'
+}
+const errorActionLabel = (error: ObservabilityError) => error.knowledgeBaseId ? '查看知识库' : '定位 Trace'
 
 function StatusTag({ status }: { status: ObservabilityStatus }) {
   return <Tag color={STATUS_COLORS[status]} className={`obs-status status-${status}`}>{STATUS_LABELS[status]}</Tag>
@@ -124,7 +130,7 @@ export function ObservabilityOverview({ connected = false }: { connected?: boole
       <Card title="运行状态分布" extra={<Tag>已结束 + 运行中</Tag>}><div className="obs-status-distribution"><div className="obs-donut" style={{ background: `conic-gradient(${gradient})` }}><div><strong>{runCount}</strong><span>全部 Run</span></div></div><div className="obs-status-legend">{statusCounts.map((item) => <button key={item.status} onClick={() => navigate(`/observability/runs?status=${item.status}`)}><i className={`dot-${item.status}`} /><span>{STATUS_LABELS[item.status]}</span><b>{item.count}</b><small>{runCount ? Math.round(item.count / runCount * 100) : 0}%</small></button>)}</div></div></Card>
     </div>
     <div className="obs-overview-grid lower">
-      <Card title="异常事件" extra={<Button type="link" onClick={() => navigate('/observability/errors')}>进入异常中心 <ArrowRightOutlined /></Button>}><div className="obs-error-list">{errors.slice(0, 4).map((item) => <button key={item.id} onClick={() => navigate(`/observability/runs/${item.runId}?span=${item.spanId}`)}><span className={`obs-error-icon severity-${item.severity}`}><WarningOutlined /></span><span><b>{item.code}</b><small>{item.category} · {item.message}</small></span><strong>{item.count}<small> 次</small></strong><ArrowRightOutlined /></button>)}{!errors.length && <Empty description="暂无异常事件" />}</div></Card>
+      <Card title="异常事件" extra={<Button type="link" onClick={() => navigate('/observability/errors')}>进入异常中心 <ArrowRightOutlined /></Button>}><div className="obs-error-list">{errors.slice(0, 4).map((item) => <button key={item.id} onClick={() => navigate(errorTarget(item))}><span className={`obs-error-icon severity-${item.severity}`}><WarningOutlined /></span><span><b>{item.code}</b><small>{item.category} · {item.message}</small></span><strong>{item.count}<small> 次</small></strong><ArrowRightOutlined /></button>)}{!errors.length && <Empty description="暂无异常事件" />}</div></Card>
       <Card title="慢模型调用" extra={<Tag>耗时 Top 5</Tag>}><div className="obs-slow-list">{slowSpans.map((span, index) => <button key={span.id} onClick={() => navigate(`/observability/runs/${span.runId}?span=${span.id}`)}><span className="obs-rank">0{index + 1}</span><span><b>{span.model}</b><small>{span.name} · {span.provider}</small></span><StatusTag status={span.status} /><strong>{formatDuration(span.durationMs)}</strong></button>)}{!slowSpans.length && <Empty description="暂无模型调用" />}</div></Card>
     </div>
     <Card className="obs-cost-coverage"><div><span className="obs-coverage-icon"><LineChartOutlined /></span><div><b>成本覆盖率需要与金额一起阅读</b><p>{connected ? '当前汇总构建与问答的真实 Token；价格规则尚未持久化，所有成本保持未知，不按 0 计入。' : '2 次 Run 存在价格或 Token 缺口，对应金额显示“未知”，不按 0 计入完整成本。'}</p></div></div><Button onClick={() => navigate('/observability/usage')}>检查未知用量</Button></Card>
@@ -288,7 +294,10 @@ export function ObservabilityErrors({ connected = false }: { connected?: boolean
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<ObservabilityError | null>(null)
   const { errors: sourceErrors, loading, error: loadError, reload } = useObservabilityErrors(connected)
-  const errors = sourceErrors.filter((error) => (category === 'all' || error.category === category) && (severity === 'all' || error.severity === severity) && (!search || `${error.code} ${error.message} ${error.fingerprint}`.toLowerCase().includes(search.toLowerCase())))
+  const errors = sourceErrors.filter((error) => {
+    const haystack = [error.code, error.message, error.fingerprint, error.knowledgeBaseId, error.documentId, error.activityId].filter(Boolean).join(' ').toLowerCase()
+    return (category === 'all' || error.category === category) && (severity === 'all' || error.severity === severity) && (!search || haystack.includes(search.toLowerCase()))
+  })
   const columns: TableColumnsType<ObservabilityError> = [
     { title: '严重度', key: 'severity', width: 100, render: (_, error) => <Tag color={error.severity === 'critical' ? 'error' : error.severity === 'error' ? 'volcano' : 'warning'}>{error.severity === 'critical' ? '严重' : error.severity === 'error' ? '错误' : '警告'}</Tag> },
     { title: '错误码 / 最新摘要', key: 'error', width: 330, render: (_, error) => <div className="obs-table-stack"><b>{error.code}</b><small>{error.message}</small></div> },
@@ -298,14 +307,39 @@ export function ObservabilityErrors({ connected = false }: { connected?: boolean
     { title: '影响 Run', dataIndex: 'affectedRunCount', width: 90 },
     { title: '最近发生', dataIndex: 'lastOccurredAt', width: 170 },
     { title: '最近可重试', key: 'retry', width: 105, render: (_, error) => error.retryable ? '是' : '否' },
-    { title: '操作', key: 'action', width: 160, render: (_, error) => <Space><Button type="link" onClick={() => setSelected(error)}>详情</Button><Button type="link" onClick={() => navigate(`/observability/runs/${error.runId}?span=${error.spanId}`)}>定位 Trace</Button></Space> },
+    { title: '操作', key: 'action', width: 160, render: (_, error) => <Space><Button type="link" onClick={() => setSelected(error)}>详情</Button><Button type="link" onClick={() => navigate(errorTarget(error))}>{errorActionLabel(error)}</Button></Space> },
   ]
-  return <PageShell connected={connected} active="errors" title="异常中心" description="按错误指纹聚合构建与问答异常，查看影响范围，并回到最近一次真实调用现场。" actions={<Space><Button loading={loading} icon={<ReloadOutlined />} onClick={() => void reload()}>刷新</Button><Button onClick={() => { setCategory('all'); setSeverity('all'); setSearch('') }}>重置筛选</Button></Space>}>
+  return <PageShell connected={connected} active="errors" title="异常中心" description="按错误指纹聚合知识入库、构建与问答异常，分别查看 Run、文档和知识库影响范围。" actions={<Space><Button loading={loading} icon={<ReloadOutlined />} onClick={() => void reload()}>刷新</Button><Button onClick={() => { setCategory('all'); setSeverity('all'); setSearch('') }}>重置筛选</Button></Space>}>
     {loadError && <Alert className="space-bottom" type="error" showIcon title="异常事件读取失败" description={loadError} />}
     <div className="obs-metrics-grid errors"><MetricCard label="异常发生次数" value={number(sourceErrors.reduce((sum, error) => sum + error.count, 0))} note={`${sourceErrors.length} 个异常指纹`} icon={<BugOutlined />} tone="red" /><MetricCard label="严重异常指纹" value={number(sourceErrors.filter((error) => error.severity === 'critical').length)} note="严重度取组内最高级别" icon={<WarningOutlined />} tone="orange" /><MetricCard label="影响 Run（按指纹）" value={number(sourceErrors.reduce((sum, error) => sum + error.affectedRunCount, 0))} note="不同指纹可包含同一 Run" icon={<BranchesOutlined />} /><MetricCard label="用量不完整" value={number(sourceErrors.filter((error) => error.code === 'USAGE_UNAVAILABLE').length)} note="成功不等于用量完整" icon={<InfoCircleOutlined />} tone="violet" /></div>
-    <div className="obs-filter-panel"><Input prefix={<SearchOutlined />} placeholder="搜索错误码、指纹或摘要" value={search} onChange={(event) => setSearch(event.target.value)} allowClear /><Select aria-label="异常分类" value={category} onChange={setCategory} options={[{ value: 'all', label: '全部分类' }, ...['模型调用', '检索质量', '工具／Skill', '上下文', 'Harness', '可观测自身'].map((value) => ({ value, label: value }))]} /><Select aria-label="异常严重度" value={severity} onChange={setSeverity} options={[{ value: 'all', label: '全部严重度' }, { value: 'warning', label: '警告' }, { value: 'error', label: '错误' }, { value: 'critical', label: '严重' }]} /></div>
+    <div className="obs-filter-panel"><Input prefix={<SearchOutlined />} placeholder="搜索错误码、指纹、知识库或文档 ID" value={search} onChange={(event) => setSearch(event.target.value)} allowClear /><Select aria-label="异常分类" value={category} onChange={setCategory} options={[{ value: 'all', label: '全部分类' }, ...['知识入库', '模型调用', '检索质量', '工具／Skill', '上下文', 'Harness', '可观测自身'].map((value) => ({ value, label: value }))]} /><Select aria-label="异常严重度" value={severity} onChange={setSeverity} options={[{ value: 'all', label: '全部严重度' }, { value: 'warning', label: '警告' }, { value: 'error', label: '错误' }, { value: 'critical', label: '严重' }]} /></div>
     <Card className="obs-table-card"><Table loading={loading} rowKey="fingerprint" columns={columns} dataSource={errors} scroll={{ x: 1480 }} pagination={false} /></Card>
-    <Drawer title="异常指纹详情" size={620} open={Boolean(selected)} onClose={() => setSelected(null)} extra={selected && <Button type="primary" onClick={() => navigate(`/observability/runs/${selected.runId}?span=${selected.spanId}`)}>定位 Trace</Button>}>{selected && <div className="obs-error-drawer"><Alert type={selected.severity === 'warning' ? 'warning' : 'error'} showIcon title={selected.code} description={selected.message} /><Descriptions column={1} size="small" items={[{ key: 'category', label: '最新异常分类', children: selected.category }, { key: 'fingerprint', label: '错误指纹', children: selected.fingerprint }, { key: 'count', label: '聚合次数', children: `${selected.count} 次` }, { key: 'affected', label: '影响 Run', children: `${selected.affectedRunCount} 个（构建与问答去重）` }, { key: 'first', label: '首次发生', children: selected.firstOccurredAt }, { key: 'last', label: '最近发生', children: selected.lastOccurredAt }, { key: 'retry', label: '最新事件建议重试', children: selected.retryable ? '可按业务幂等规则重试' : '不建议自动重试' }, { key: 'run', label: '最近事件 Run', children: selected.runId }, { key: 'span', label: '最近事件 Span', children: selected.spanId || '未关联' }]} /><div className="obs-code-block"><div><CodeOutlined /> 安全诊断信息</div><pre>{`error.category=${selected.category}\nerror.code=${selected.code}\nretryable=${selected.retryable}\napi_key=[EXCLUDED]\nauthorization=[EXCLUDED]\nprovider_response=[REDACTED]`}</pre></div><Alert type="info" showIcon title="当前角色选择不是安全边界" description="真实登录与服务端授权上线前，不开放不可信网络中的敏感原文查看。" /></div>}</Drawer>
+    <Drawer title="异常指纹详情" size={620} open={Boolean(selected)} onClose={() => setSelected(null)} extra={selected && <Button type="primary" onClick={() => navigate(errorTarget(selected))}>{errorActionLabel(selected)}</Button>}>
+      {selected && <div className="obs-error-drawer">
+        <Alert type={selected.severity === 'warning' ? 'warning' : 'error'} showIcon title={selected.code} description={selected.message} />
+        <Descriptions column={1} size="small" items={[
+          { key: 'category', label: '最新异常分类', children: selected.category },
+          { key: 'fingerprint', label: '错误指纹', children: selected.fingerprint },
+          { key: 'count', label: '聚合次数', children: `${selected.count} 次` },
+          { key: 'affected', label: '影响 Run', children: `${selected.affectedRunCount} 个（构建与问答去重）` },
+          { key: 'documents', label: '影响文档', children: `${selected.affectedDocumentCount ?? 0} 个（按文档去重）` },
+          { key: 'knowledge', label: '影响知识库', children: `${selected.affectedKnowledgeCount ?? 0} 个（按知识库去重）` },
+          { key: 'first', label: '首次发生', children: selected.firstOccurredAt },
+          { key: 'last', label: '最近发生', children: selected.lastOccurredAt },
+          { key: 'retry', label: '最新事件建议重试', children: selected.retryable ? '可按业务幂等规则重试' : '不建议自动重试' },
+          { key: 'run', label: '最近事件 Run', children: selected.runId || '未关联（知识入库活动）' },
+          { key: 'span', label: '最近事件 Span', children: selected.spanId || '未关联' },
+          ...(selected.activityId ? [
+            { key: 'activity', label: '最近知识活动', children: selected.activityId },
+            { key: 'stage', label: '失败阶段', children: selected.stage === 'chunk' ? '分块' : '上传' },
+            { key: 'kb', label: '知识库 ID', children: selected.knowledgeBaseId || '未关联' },
+            { key: 'document', label: '文档 ID', children: selected.documentId || '上传失败，尚未创建文档' },
+          ] : []),
+        ]} />
+        <div className="obs-code-block"><div><CodeOutlined /> 安全诊断信息</div><pre>{`error.category=${selected.category}\nerror.code=${selected.code}\nretryable=${selected.retryable}\napi_key=[EXCLUDED]\nauthorization=[EXCLUDED]\nprovider_response=[REDACTED]`}</pre></div>
+        <Alert type="info" showIcon title="当前角色选择不是安全边界" description="真实登录与服务端授权上线前，不开放不可信网络中的敏感原文查看。" />
+      </div>}
+    </Drawer>
   </PageShell>
 }
 

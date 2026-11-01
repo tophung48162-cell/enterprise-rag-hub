@@ -1,14 +1,15 @@
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import case, func, literal, or_, select, union_all
+from sqlalchemy.orm import Session
 
 from app.db_models import (
     Assistant,
     ContextSnapshot,
     ErrorEvent,
     IndexVersion,
+    KnowledgeActivity,
     KnowledgeBase,
     ModelCall,
     ModelConfig,
@@ -285,26 +286,64 @@ def list_errors(db: Session, *, limit: int = 200) -> list[ObservabilityErrorOut]
 
 
 def list_error_groups(db: Session, *, limit: int = 200) -> list[ObservabilityErrorGroupOut]:
+    event_source = select(
+        ErrorEvent.id.label("id"),
+        ErrorEvent.fingerprint.label("fingerprint"),
+        ErrorEvent.created_at.label("occurred_at"),
+        ErrorEvent.category.label("category"),
+        ErrorEvent.severity.label("severity"),
+        ErrorEvent.code.label("code"),
+        ErrorEvent.safe_message.label("message"),
+        ErrorEvent.retryable.label("retryable"),
+        ErrorEvent.run_id.label("run_id"),
+        ErrorEvent.build_id.label("build_id"),
+        ErrorEvent.span_id.label("span_id"),
+        literal(None).label("activity_id"),
+        literal(None).label("knowledge_base_id"),
+        literal(None).label("document_id"),
+        literal(None).label("stage"),
+    )
+    activity_code = func.coalesce(KnowledgeActivity.error_code, "KNOWLEDGE_ACTIVITY_FAILED")
+    activity_source = select(
+        KnowledgeActivity.id.label("id"),
+        func.concat("knowledge/", KnowledgeActivity.stage, "/", func.lower(activity_code)).label("fingerprint"),
+        KnowledgeActivity.ended_at.label("occurred_at"),
+        literal("知识入库").label("category"),
+        literal("error").label("severity"),
+        activity_code.label("code"),
+        KnowledgeActivity.output_text.label("message"),
+        case((activity_code == "OBJECT_STORAGE_UNAVAILABLE", True), else_=False).label("retryable"),
+        literal(None).label("run_id"),
+        literal(None).label("build_id"),
+        literal(None).label("span_id"),
+        KnowledgeActivity.id.label("activity_id"),
+        KnowledgeActivity.kb_id.label("knowledge_base_id"),
+        KnowledgeActivity.document_id.label("document_id"),
+        KnowledgeActivity.stage.label("stage"),
+    ).where(KnowledgeActivity.status == "failed")
+    source = union_all(event_source, activity_source).subquery()
     severity_rank = case(
         {"warning": 1, "error": 2, "critical": 3},
-        value=ErrorEvent.severity,
+        value=source.c.severity,
         else_=0,
     )
-    last_occurred_at = func.max(ErrorEvent.created_at)
+    last_occurred_at = func.max(source.c.occurred_at)
     rows = list(
         db.execute(
             select(
-                ErrorEvent.fingerprint,
-                func.count(ErrorEvent.id).label("event_count"),
+                source.c.fingerprint,
+                func.count(source.c.id).label("event_count"),
                 func.count(
-                    func.distinct(func.coalesce(ErrorEvent.run_id, ErrorEvent.build_id))
+                    func.distinct(func.coalesce(source.c.run_id, source.c.build_id))
                 ).label("affected_run_count"),
-                func.min(ErrorEvent.created_at).label("first_occurred_at"),
+                func.count(func.distinct(source.c.document_id)).label("affected_document_count"),
+                func.count(func.distinct(source.c.knowledge_base_id)).label("affected_knowledge_count"),
+                func.min(source.c.occurred_at).label("first_occurred_at"),
                 last_occurred_at.label("last_occurred_at"),
                 func.max(severity_rank).label("severity_rank"),
             )
-            .group_by(ErrorEvent.fingerprint)
-            .order_by(last_occurred_at.desc(), ErrorEvent.fingerprint)
+            .group_by(source.c.fingerprint)
+            .order_by(last_occurred_at.desc(), source.c.fingerprint)
             .limit(limit)
         )
     )
@@ -313,45 +352,46 @@ def list_error_groups(db: Session, *, limit: int = 200) -> list[ObservabilityErr
 
     latest_ranked = (
         select(
-            ErrorEvent,
+            source,
             func.row_number()
             .over(
-                partition_by=ErrorEvent.fingerprint,
-                order_by=(ErrorEvent.created_at.desc(), ErrorEvent.id.desc()),
+                partition_by=source.c.fingerprint,
+                order_by=(source.c.occurred_at.desc(), source.c.id.desc()),
             )
             .label("latest_rank"),
         )
-        .where(ErrorEvent.fingerprint.in_([row.fingerprint for row in rows]))
+        .where(source.c.fingerprint.in_([row.fingerprint for row in rows]))
         .subquery()
     )
-    latest_event = aliased(ErrorEvent, latest_ranked)
     representatives = {
-        event.fingerprint: event
-        for event in db.scalars(
-            select(latest_event).where(latest_ranked.c.latest_rank == 1)
-        )
+        row.fingerprint: row
+        for row in db.execute(select(latest_ranked).where(latest_ranked.c.latest_rank == 1)).mappings()
     }
     severity_names = {1: "warning", 2: "error", 3: "critical"}
     groups = []
     for row in rows:
         latest = representatives[row.fingerprint]
-        entity_id = latest.run_id or latest.build_id
-        assert entity_id is not None
         groups.append(
             ObservabilityErrorGroupOut(
-                id=latest.id,
-                run_id=entity_id,
-                span_id=latest.span_id,
-                category=latest.category,
-                severity=severity_names.get(row.severity_rank, latest.severity),
-                code=latest.code,
-                message=latest.safe_message,
+                id=latest["id"],
+                run_id=latest["run_id"] or latest["build_id"],
+                span_id=latest["span_id"],
+                category=latest["category"],
+                severity=severity_names.get(row.severity_rank, latest["severity"]),
+                code=latest["code"],
+                message=latest["message"],
                 fingerprint=row.fingerprint,
                 count=row.event_count,
                 affected_run_count=row.affected_run_count,
+                affected_document_count=row.affected_document_count,
+                affected_knowledge_count=row.affected_knowledge_count,
+                activity_id=latest["activity_id"],
+                knowledge_base_id=latest["knowledge_base_id"],
+                document_id=latest["document_id"],
+                stage=latest["stage"],
                 first_occurred_at=row.first_occurred_at,
                 last_occurred_at=row.last_occurred_at,
-                retryable=latest.retryable,
+                retryable=latest["retryable"],
             )
         )
     return groups

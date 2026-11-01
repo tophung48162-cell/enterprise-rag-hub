@@ -15,7 +15,7 @@
 - **问答应用**：真实持久化应用配置，关联知识库，配置 LLM、提示词、Top K、候选池、相似度、Rerank、草稿与发布；发布时校验全部知识库和活动索引。
 - **在线对话**：LangChain `ChatOpenAI` 流式生成、SSE 分包解析、多轮上下文、历史会话、停止生成和复制回答；引用保存活动索引原文快照，不受后续分块编辑影响。
 - **运行日志**：持久化查询与回答、知识来源、模型、输入／输出／总 Tokens、首 Token／总耗时、状态和错误码；只使用服务商实际用量，未返回时明确显示“未提供”。
-- **真实运行可观测**：知识构建 Trace 包含操作发生时保存的 Upload、Chunk，以及源校验、Embedding 批次、向量写入、校验和激活；对话记录 LoadConfig、逐库 Retrieval、QueryEmbedding、VectorSearch、可选 Rerank、MergeAndRank、BuildContext、LLM 和 PersistResult。知识库索引版本可直接打开对应构建链路；另提供合并总览、Run 筛选、调用树、瀑布时间轴、异常指纹聚合、Token 分析和 LLM 调用前完整消息快照。成本后端仍未接入。
+- **真实运行可观测**：知识构建 Trace 包含操作发生时保存的 Upload、Chunk，以及源校验、Embedding 批次、向量写入、校验和激活；对话记录 LoadConfig、逐库 Retrieval、QueryEmbedding、VectorSearch、可选 Rerank、MergeAndRank、BuildContext、LLM 和 PersistResult。知识库索引版本可直接打开对应构建链路；异常中心统一聚合 Run 异常与上传／分块失败，分别统计影响 Run、文档和知识库，知识失败可返回知识库或分块页排查。另提供合并总览、Run 筛选、调用树、瀑布时间轴、Token 分析和 LLM 调用前完整消息快照。成本后端仍未接入。
 - **可观测原型回退**：后端未连接时仍可用明确标记的脱敏样例验收构建／对话 Trace、工具／Skill、完整上下文和价格规则交互，不代表真实监控数据。
 - **角色视图**：管理员、知识库管理人员、使用者，包含菜单、数据范围和直接路由检查。
 - **响应式布局**：桌面端三栏工作区及移动端导航和主要页面适配。

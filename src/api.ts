@@ -323,8 +323,16 @@ export interface ObservabilityErrorDto {
   retryable: boolean
 }
 
-export interface ObservabilityErrorGroupDto extends ObservabilityErrorDto {
+export interface ObservabilityErrorGroupDto extends Omit<ObservabilityErrorDto, 'run_id' | 'category'> {
+  run_id: string | null
+  category: ObservabilityErrorDto['category'] | '知识入库'
   affected_run_count: number
+  affected_document_count: number
+  affected_knowledge_count: number
+  activity_id: string | null
+  knowledge_base_id: string | null
+  document_id: string | null
+  stage: 'upload' | 'chunk' | null
 }
 
 export interface ObservabilitySummaryDto {

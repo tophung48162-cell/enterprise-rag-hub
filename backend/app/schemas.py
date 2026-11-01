@@ -392,7 +392,14 @@ class ObservabilityErrorOut(BaseModel):
 
 
 class ObservabilityErrorGroupOut(ObservabilityErrorOut):
+    run_id: str | None
     affected_run_count: int
+    affected_document_count: int = 0
+    affected_knowledge_count: int = 0
+    activity_id: str | None = None
+    knowledge_base_id: str | None = None
+    document_id: str | None = None
+    stage: str | None = None
 
 
 class ObservabilityTrendOut(BaseModel):

@@ -59,15 +59,21 @@ export interface ObservabilityRun {
 
 export interface ObservabilityError {
   id: string
-  runId: string
+  runId: string | null
   spanId: string
-  category: '模型调用' | '检索质量' | '工具／Skill' | '上下文' | 'Harness' | '可观测自身'
+  category: '模型调用' | '检索质量' | '工具／Skill' | '上下文' | 'Harness' | '可观测自身' | '知识入库'
   severity: 'warning' | 'error' | 'critical'
   code: string
   message: string
   fingerprint: string
   count: number
   affectedRunCount: number
+  affectedDocumentCount?: number
+  affectedKnowledgeCount?: number
+  activityId?: string | null
+  knowledgeBaseId?: string | null
+  documentId?: string | null
+  stage?: 'upload' | 'chunk' | null
   firstOccurredAt: string
   lastOccurredAt: string
   retryable: boolean
