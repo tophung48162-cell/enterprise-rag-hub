@@ -95,10 +95,11 @@ class Gateway:
             else:
                 raise HTTPException(422,'请先在服务商配置中保存 API Key，或为此模型填写密钥')
             config=body.model_dump(exclude={'apiKey'})
-            revision=(row['revision']+1) if row else 1
+            changed=previous!=config
+            revision=(row['revision']+int(changed)) if row else 1
             conn.execute('INSERT OR REPLACE INTO provider_configs VALUES(?,?,?,?,?)',(capability,json.dumps(config,ensure_ascii=False),secret,revision,self.now()))
             # Changing embedding configuration makes ALL old vectors unusable immediately.
-            if capability=='embedding':
+            if capability=='embedding' and changed:
                 conn.execute("UPDATE documents SET state='parsed' WHERE id IN (SELECT documentId FROM chunks WHERE vector IS NOT NULL)")
                 conn.execute('UPDATE chunks SET vector=NULL,embeddingConfig=NULL')
                 conn.execute('UPDATE knowledge SET embedding=?,updated=?', (body.model,self.now()))

@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-06",
+  "browser": "Codex in-app browser",
+  "appearance": "original business UI preserved",
+  "ui_verified": [
+    "workbench four workflow links",
+    "four Bailian model connection tests",
+    "provider save retains key and model settings",
+    "unchanged embedding model save retains index",
+    "direct upload route opens wizard",
+    "Word chooser, wizard forward/back and overlap validation",
+    "Word real parse: 6 paragraphs/table chunks",
+    "original download hash matches",
+    "reparse confirmation cancelled safely",
+    "chunk edit and reindex updates state",
+    "knowledge settings save",
+    "vector retrieval and Rerank positive results",
+    "threshold 1 no-hit state",
+    "knowledge search and department filter",
+    "knowledge creation required-name validation and cancel",
+    "file search empty and clear",
+    "knowledge edit open/cancel",
+    "application search empty and clear",
+    "application required-name validation/cancel",
+    "product assistant publish, start chat and withdraw back to draft",
+    "real answer with provider usage and citation",
+    "answer copy success",
+    "switch assistant after completed session",
+    "stop generation shows stopped and backend audit HTTP 200",
+    "model log details",
+    "chat request details with source and usage",
+    "log pagination, audit classification and refresh"
+  ],
+  "automated_tests": {
+    "frontend": 40,
+    "backend": 33
+  },
+  "web_search": false,
+  "limits": [
+    "No web search connector; online Bailian model calls are not web search.",
+    "Recovered nine documents are explicitly labelled prototype text, not recovered original binaries.",
+    "Project delivery library originally empty; own synthetic audit upload removed after verification.",
+    "Draft assistants and busy-generation controls are intentionally disabled.",
+    "Destructive operations on user libraries and credentials were not clicked."
+  ],
+  "fixture": "docs/fixtures/项目交付说明（面试演示资料）.docx"
+}

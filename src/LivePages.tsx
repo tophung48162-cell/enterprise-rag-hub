@@ -54,7 +54,7 @@ export default function LivePages({ identity }: { identity: ServiceIdentity }) {
     <Route path="/models" element={permitted(<ConnectedModelServices />)} />
     <Route path="/knowledge" element={permitted(<KnowledgeListPage />)} />
     <Route path="/knowledge/:id" element={permitted(<KnowledgeDetailPage principal={principal} />)} />
-    <Route path="/knowledge/:id/import" element={permitted(<KnowledgeDetailPage principal={principal} />)} />
+    <Route path="/knowledge/:id/import" element={permitted(<KnowledgeDetailPage principal={principal} initialImport />)} />
     <Route path="/applications" element={<ApplicationsPage principal={principal} />} />
     <Route path="/chat" element={<ChatPage canManage={principal.role !== 'user'} canConfigure={principal.role === 'admin'} />} />
     <Route path="/logs" element={permitted(<div className="page"><div className="page-heading"><div><h1>运行日志</h1><p>追踪实际模型调用、问答请求与操作记录。</p></div></div><Logs admin={principal.role === 'admin'} /></div>)} />

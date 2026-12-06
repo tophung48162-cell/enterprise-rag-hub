@@ -38,12 +38,13 @@ export default function ApplicationsPage({ principal }: { principal: Principal }
       setOpen(false); await load(); message.success('应用草稿已保存')
     } catch (e) { if (e instanceof Error) message.error(e.message) } finally { setBusy(false) }
   }
+  const filtered=items.filter(a=>a.name.includes(query))
   return <div className="page">
     <div className="page-heading"><div><h1>问答应用</h1><p>关联知识库、设置回答策略，发布后供已授权人员使用。</p></div><Space><Button onClick={() => void load()}>刷新</Button>{canManage && <Button type="primary" icon={<PlusOutlined />} onClick={() => edit(null)}>新建应用</Button>}</Space></div>
     <Input.Search aria-label="搜索问答应用" placeholder="搜索应用名称" value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 350, marginBottom: 20 }} allowClear />
     {error && <Alert type="error" title={error} />}
     <Spin spinning={loading}><div className="application-grid">
-      {items.filter(a => a.name.includes(query)).map(a => <article key={a.id} className="assistant-card"><div className="assistant-card-top"><span className="app-avatar large"><RobotOutlined /></span><Tag color={a.published ? 'success' : 'default'}>{a.published ? '已发布' : '草稿'}</Tag></div><h3>{a.name}</h3>
+      {filtered.map(a => <article key={a.id} className="assistant-card"><div className="assistant-card-top"><span className="app-avatar large"><RobotOutlined /></span><Tag color={a.published ? 'success' : 'default'}>{a.published ? '已发布' : '草稿'}</Tag></div><h3>{a.name}</h3>
         <p>{a.description || '暂无描述'}</p><div className="assistant-kbs">{a.kbIds.map(id => <Tag key={id} icon={<DatabaseOutlined />}>{knowledge.find(k => k.id === id)?.name || '知识库不可见'}</Tag>)}</div>
         <div className="assistant-model"><ApiOutlined /> {a.model || '尚未选择模型'}<span>{a.rerank ? 'Rerank 已启用' : '未启用重排'}</span></div>
         {a.hasUnpublishedChanges && <Tag color="gold">草稿有修改 · 已发布版本仍生效</Tag>}
@@ -54,7 +55,7 @@ export default function ApplicationsPage({ principal }: { principal: Principal }
             {a.published ? <Popconfirm title="撤回发布？现有会话将不能继续生成。" onConfirm={() => mutate(() => request(`/api/v1/applications/${a.id}/unpublish`, { method: 'POST' }), '应用已撤回')}><Button disabled={busy}>撤回</Button></Popconfirm> : <Popconfirm title="删除此草稿应用？" onConfirm={() => mutate(() => request(`/api/v1/applications/${a.id}`, { method: 'DELETE' }), '应用已删除')}><Button danger disabled={busy}>删除</Button></Popconfirm>}</>}
         </Space></div>
       </article>)}
-    </div>{!loading && !error && !items.length && <Empty description={canManage ? '暂无问答应用，先创建一个草稿' : '暂无可使用的已发布应用'} />}</Spin>
+    </div>{!loading && !error && !filtered.length && <Empty description={query ? '没有找到匹配的问答应用' : canManage ? '暂无问答应用，先创建一个草稿' : '暂无可使用的已发布应用'} />}</Spin>
     <Drawer title={editing ? '编辑应用草稿' : '新建问答应用'} open={open} onClose={() => setOpen(false)} size={620} footer={<Space><Button onClick={() => setOpen(false)}>取消</Button><Button type="primary" loading={busy} onClick={() => void save()}>保存草稿</Button></Space>}>
       {editing?.published && <Alert type="info" title="保存只更新草稿，发布后才会影响使用者。重新发布后，旧会话需新建。" style={{ marginBottom: 16 }} />}
       {!llm && <Alert type="warning" title={canManage && principal.role === 'admin' ? '请在模型服务配置 LLM；当前仍可保存草稿。' : '管理员尚未配置可用 LLM；当前仍可保存草稿。'} style={{ marginBottom: 16 }} />}

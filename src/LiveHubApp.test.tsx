@@ -171,3 +171,12 @@ it('starts a usable business conversation after viewing history from a removed a
   expect(await screen.findByText('你好，我是地方饮食知识助手')).toBeTruthy()
   expect((screen.getByLabelText('问答问题') as HTMLTextAreaElement).disabled).toBe(false)
 })
+
+it('opens the upload wizard when using the direct knowledge import route', async()=>{
+  const kb={id:'kb-import',name:'演示资料',description:'上传入口',department:'项目交付',color:'blue',documents:0,chunks:0,indexedDocuments:0,embedding:'text-embedding-v4',chunkSize:800,overlap:120,strategy:'structure',updated:'2026-12-06T00:00:00Z'}
+  mockApi({'/api/v1/knowledge/kb-import':kb,'/api/v1/knowledge?limit=200&offset=0':{items:[kb],total:1}})
+  show('/knowledge/kb-import/import')
+  expect(await screen.findByRole('dialog',{}, {timeout:5000})).toBeTruthy()
+  expect(screen.getByText('选择要导入的企业资料')).toBeTruthy()
+  expect(screen.getByRole('button',{name:/拖拽文件到此处/})).toBeTruthy()
+},15000)

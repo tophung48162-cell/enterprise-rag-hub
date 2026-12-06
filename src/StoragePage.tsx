@@ -7,13 +7,14 @@ import { Alert, App, Button, Card, Empty, Form, Input, Modal, Popconfirm, Select
 type Knowledge = { id: string; name: string; description: string; department: string; published: boolean; chunkSize: number; overlap: number; strategy: string; embedding: string }
 type Original = { state: string; chunks: number; id: string; name: string; sizeBytes: number; sha256: string; created: string; updated: string; kind: string; parser: string; downloadUrl: string }
 const base = '/api/v1/knowledge'
-export default function StoragePage({ readOnly = false, kbId, embedded = false, onChanged, onDeleted }: { readOnly?: boolean; kbId?: string; embedded?: boolean; onChanged?: () => void; onDeleted?: () => void }) {
-  const { message } = App.useApp()
+export default function StoragePage({ readOnly = false, kbId, embedded = false, initialImport = false, onImportClosed, onChanged, onDeleted }: { readOnly?: boolean; kbId?: string; embedded?: boolean; initialImport?: boolean; onImportClosed?: () => void; onChanged?: () => void; onDeleted?: () => void }) {
+  const { message, modal: dialogs } = App.useApp()
   const [knowledge, setKnowledge] = useState<Knowledge[]>([])
   const [selected, setSelected] = useState(kbId || '')
   const [documents, setDocuments] = useState<Original[]>([])
   const [error, setError] = useState('')
-  const [importOpen,setImportOpen]=useState(false)
+  const [importOpen,setImportOpen]=useState(initialImport)
+  useEffect(()=>{if(initialImport)setImportOpen(true)},[initialImport])
   const [ocr, setOcr] = useState(false)
   const [chunks, setChunks] = useState<{id:string;text:string;location:string;page:number;indexed:boolean}[]>([])
   const [chunkDoc, setChunkDoc] = useState<Original | null>(null)
@@ -74,6 +75,11 @@ export default function StoragePage({ readOnly = false, kbId, embedded = false, 
     setBusy(true)
     try { await action() } catch (e) { message.error((e as Error).message) } finally { setBusy(false) }
   }
+  function parseDocument(doc: Original) {
+    const action = () => run(async () => {await request(`${base}/${selected}/documents/${doc.id}/parse`,jsonBody({ocr}));await loadDocuments()})
+    if(doc.chunks) dialogs.confirm({title:'重新解析此文件？',content:'这会替换已有分块和人工修订，并使该文件的旧索引失效。完成后需要重新建立索引。',okText:'确认重新解析',cancelText:'取消',onOk:action})
+    else void action()
+  }
   const current = knowledge.find(k => k.id === selected)
   return <div className={embedded ? 'knowledge-files' : 'page'}>
     <div className="page-heading"><div><h1>{embedded ? '文件与构建任务' : '知识库'}</h1><p>上传资料、解析内容并建立索引。</p></div><Space><Button disabled={busy} onClick={() => { void loadKnowledge(); void loadDocuments() }}>刷新</Button>{!kbId && <Button type="primary" disabled={busy || readOnly} onClick={() => { setEditing(false); form.resetFields(); setModal(true) }}>新建知识库</Button>}</Space></div>
@@ -85,23 +91,23 @@ export default function StoragePage({ readOnly = false, kbId, embedded = false, 
       <Popconfirm title="删除当前知识库？" description="包含文件的知识库须先清空文件。" onConfirm={() => run(async () => { await request(`${base}/${selected}`, { method: 'DELETE' }); if (onDeleted) { onDeleted(); return }; await loadKnowledge(); message.success('知识库已删除') })}><Button danger disabled={!selected || busy || readOnly}>删除知识库</Button></Popconfirm>
       <Button type="primary" icon={<CloudUploadOutlined/>} disabled={!current||busy||readOnly} onClick={()=>setImportOpen(true)}>导入知识</Button>
     </Space></div>
-    <div className="restored-file-filters"><Input prefix={<SearchOutlined/>} placeholder="搜索文件名称" value={query} onChange={e=>setQuery(e.target.value)} allowClear/><Select aria-label="文件状态筛选" value={filter} onChange={setFilter} options={[{value:'all',label:'全部状态'},{value:'uploaded',label:'待解析'},{value:'parsed',label:'待索引'},{value:'ready',label:'已索引'},{value:'failed',label:'处理失败'}]}/><label><input type="checkbox" checked={ocr} onChange={e => setOcr(e.target.checked)} disabled={readOnly} /> 启用云端 OCR（发送图片到所配置服务商）</label>
+    <div className="restored-file-filters"><Input prefix={<SearchOutlined/>} placeholder="搜索文件名称" value={query} onChange={e=>setQuery(e.target.value)} allowClear/><Select aria-label="文件状态筛选" value={filter} onChange={setFilter} options={[{value:'all',label:'全部状态'},{value:'uploaded',label:'待解析'},{value:'parsing',label:'解析中'},{value:'indexing',label:'索引中'},{value:'parsed',label:'待索引'},{value:'ready',label:'已索引'},{value:'failed',label:'处理失败'}]}/><label><input type="checkbox" checked={ocr} onChange={e => setOcr(e.target.checked)} disabled={readOnly} /> 启用云端 OCR（发送图片到所配置服务商）</label>
     </div>
     {jobErrors.map((text,i) => <Alert key={i} type="error" title={text} style={{marginTop:8}} />)}
     {current && <p>{current.description || '暂无描述'} · {current.department || '未设置部门'}</p>}
-    <Table<Original> rowKey="id" loading={busy} dataSource={documents.filter(d=>d.name.includes(query)&&(filter==='all'||d.state===filter))} locale={{ emptyText: <Empty description={selected ? '尚未上传文件' : '请先新建知识库'} /> }} scroll={{ x: 900 }} columns={[
+    <Table<Original> rowKey="id" loading={busy} dataSource={documents.filter(d=>d.name.includes(query)&&(filter==='all'||d.state===filter))} locale={{ emptyText: <Empty description={!selected ? '请先新建知识库' : documents.length ? '没有找到匹配的文件' : '尚未上传文件'} /> }} scroll={{ x: 900 }} columns={[
       { title:'文件名称',width:280,render:(_,d)=><button className="file-cell" onClick={()=>void run(()=>showChunks(d))}><span className={`file-icon kind-${d.kind==='PDF'?'pdf':d.kind==='表格'?'sheet':d.kind==='图片'?'image':'text'}`}>{d.kind==='PDF'?<FilePdfOutlined/>:d.kind==='表格'?<FileExcelOutlined/>:d.kind==='图片'?<FileImageOutlined/>:<FileTextOutlined/>}</span><span><b>{d.name}</b><small>{d.kind} · {(d.sizeBytes/1024).toFixed(1)} KB</small></span></button> },
       { title: '状态', render: (_,d) => <Tag color={d.state === 'ready' ? 'success' : d.state === 'failed' ? 'error' : 'gold'}>{{uploaded:'待解析',parsing:'解析中',parsed:'已解析 · 待索引',indexing:'索引中',ready:'可检索',failed:'处理失败'}[d.state] || d.state}</Tag> },
       { title:'解析方式',dataIndex:'parser' },
       { title: '更新时间', render: (_, d) => new Date(d.updated||d.created).toLocaleString('zh-CN') },
       { title: '分块', dataIndex:'chunks' },
       { title: '操作', render: (_, d) => <Space wrap>
-      <Button type="link" disabled={readOnly || busy || ['parsing','indexing'].includes(d.state)} onClick={() => void run(async () => { await request(`${base}/${selected}/documents/${d.id}/parse`,jsonBody({ocr})); await loadDocuments() })}>解析</Button>
+      <Button type="link" disabled={readOnly || busy || ['parsing','indexing'].includes(d.state)} onClick={() => parseDocument(d)}>{d.chunks?'重新解析':'解析'}</Button>
       <Button type="link" disabled={readOnly || busy || !['parsed','ready'].includes(d.state)} onClick={() => void run(async () => { await request(`${base}/${selected}/documents/${d.id}/index`,{method:'POST'}); await loadDocuments() })}>建立索引</Button>
       <Button type="link" disabled={!d.chunks || busy} onClick={() => void run(() => showChunks(d))}>分块</Button><a href={d.downloadUrl} download>下载原文件</a><Popconfirm title="删除文件及其数据库记录？" onConfirm={() => run(async () => { await request(`${base}/${selected}/documents/${d.id}`, { method: 'DELETE' }); await loadDocuments(); message.success('文件已删除') })}><Button danger type="link" disabled={busy || readOnly || ['parsing','indexing'].includes(d.state)}>删除</Button></Popconfirm></Space> },
     ]} />
     </Card><div className="section-title"><h3>构建任务</h3><span>文件解析 → 分块 → 向量化 → 索引</span></div><div className="task-list">{jobs.length?jobs.map(job=><div className="task-row" key={job.id}><span className="task-symbol"><NodeIndexOutlined/></span><div><b>{documents.find(d=>d.id===job.documentId)?.name||'文档任务'} · {job.kind==='parse'?'解析与分块':'向量索引'}</b><small>{new Date(job.created).toLocaleString('zh-CN')}</small>{job.error&&<span className="error-text">{job.error}</span>}</div><Tag color={job.status==='completed'?'success':job.status==='failed'?'error':'processing'}>{({completed:'处理完成',failed:'处理失败',running:'处理中'} as Record<string,string>)[job.status]||job.status}</Tag></div>):<div className="muted-empty">暂无构建任务，导入文件后将在此处追踪进度。</div>}</div>
-    {current&&<LiveImport knowledge={current as unknown as import('./serviceTypes').Knowledge} open={importOpen} onClose={()=>setImportOpen(false)} onChanged={()=>{void loadKnowledge();void loadDocuments();onChanged?.()}}/>}
+    {current&&<LiveImport knowledge={current as unknown as import('./serviceTypes').Knowledge} open={importOpen} onClose={()=>{setImportOpen(false);onImportClosed?.()}} onChanged={()=>{void loadKnowledge();void loadDocuments();onChanged?.()}}/>}
     <Modal title={`分块 · ${chunkDoc?.name || ''}`} open={Boolean(chunkDoc)} onCancel={() => setChunkDoc(null)} footer={null} width={850}>
       <p>Word 显示段落位置，Excel 显示工作表与行号；PDF 显示实际页码。修改文字后须重新索引。</p>
       {chunks.map(c => <Card key={c.id} size="small" title={`${c.location} · ${c.indexed ? '已索引' : '待索引'}`} style={{marginBottom:12}}>

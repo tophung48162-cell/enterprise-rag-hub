@@ -30,3 +30,20 @@ def test_invalid_key_is_rejected_without_revealing_it(tmp_path):
             assert response.status_code==422
             assert invalid not in response.text
             assert '重新复制' in response.json()['detail']
+
+
+def test_saving_unchanged_model_does_not_invalidate_ready_index_or_published_app(tmp_path):
+    from backend.tests.test_retrieval import configure, prepared
+    with TestClient(create_app(tmp_path,require_access=False,transport=httpx.MockTransport(vendor))) as c:
+        configure(c,'embedding');configure(c,'llm')
+        kb,base,url=prepared(c)
+        app=c.post('/api/v1/applications',json={'name':'保持可用','kbIds':[kb],'model':'llm'}).json()
+        assert c.post('/api/v1/applications/'+app['id']+'/publish',json={'version':app['version']}).json()['canChat']
+        for cap in ('embedding','llm'):
+            before=next(item for item in c.get('/api/v1/model-configs').json()['items'] if item['capability']==cap)
+            body={key:before[key] for key in ('provider','baseUrl','model','dimension','enabled')}
+            saved=c.put('/api/v1/model-configs/'+cap,json=body)
+            assert saved.status_code==200 and saved.json()['revision']==before['revision']
+        assert c.get(url).json()['state']=='ready'
+        assert c.get(url+'/chunks').json()['items'][0]['indexed']
+        assert c.get('/api/v1/applications/'+app['id']).json()['canChat']
