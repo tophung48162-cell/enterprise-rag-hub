@@ -1,161 +1,189 @@
-# 知枢后端
+# 知枢 RAG 后端
 
-FastAPI + LangChain 后端当前实现服务商／模型配置、真实模型连接测试、云端 OCR、知识库与 Markdown 持久化分块、版本化向量索引、向量检索与 Rerank、问答应用、持久化会话、SSE 检索增强问答、引用快照、Token 日志、真实对话与索引构建 Trace、完整上下文快照，以及 Alembic 迁移和独立 Celery Worker。
+更新：2026-12-06。基于上一阶段的 FastAPI、SQLite 和原文件目录，按顺序实现了真实解析、云模型适配、向量检索、LangChain 流式问答、访问范围和用量日志。
 
-## 已实现
+## 实现与验收状态
 
-- OpenRouter、AIHubmix、通义百炼服务商配置；API Key 使用 Fernet 加密后存入数据库，读取接口不返回明文。
-- LLM、Embedding、Rerank 分能力配置和最小真实 HTTP 连接测试。
-- 通义 OCR 模型通过 LangChain `ChatOpenAI` 接收 Base64 图片；记录真实响应、Token 和耗时。
-- PNG、JPEG、WEBP 文件签名校验；原图写入私有 S3／MinIO 存储。
-- 同步识别、持久化异步识别、结果查询和失败记录重试。
-- OCR 状态保存在 PostgreSQL：`queued → processing → ready / failed`；Redis 只承担队列和短期结果，不是任务真相来源。
-- 知识库创建、列表、设置与非空删除保护；被知识库引用的模型不能删除。
-- Markdown 文件名、空文件、50 MB、UTF‑8、二进制与重复内容校验；原件保存到 S3／MinIO，元数据保存到 PostgreSQL。
-- LangChain `MarkdownHeaderTextSplitter + RecursiveCharacterTextSplitter` 持久化分块、幂等重切、人工编辑与文档删除清理。
-- LangChain `OpenAIEmbeddings` 每批 32 个分块调用服务商，校验返回数量和维度；当前结果未暴露可靠 Token 用量时明确记录 `usage_source=unavailable`。
-- `queued / building / active / ready / failed` 索引版本、源分块 SHA‑256 校验、构建进度、耗时和脱敏错误码；全部成功后才切换活动版本，旧版本向量快照保留。
-- 生产使用 pgvector 类型，SQLite 测试使用 JSON 变体；构建期间锁定知识修改，重复 Worker 消息不重复调用已激活版本。
-- 查询固定使用活动版本的 Embedding 模型；PostgreSQL 通过 pgvector 余弦距离召回候选，SQLite 测试使用等价余弦计算。
-- 支持相似度阈值、候选池和 Top K；Rerank 在整个候选池内排序，返回向量／重排双评分及阶段耗时，无效响应和调用失败明确报错。
-- 问答应用持久化、知识库去重、模型能力校验和发布约束；已发布应用使用的知识库不能直接关闭或删除。
-- 会话、消息、引用快照、QueryRun 和关联知识库持久化；删除会话时显式清理相关记录。
-- LangChain `ChatOpenAI` 流式问答，启用 `stream_usage`；多知识库检索合并、最近 12 条多轮历史、系统提示词和引用编号约束。
-- SSE `meta / citations / token / done / error` 事件；成功、失败和中断状态落库，公开错误不泄露 API Key 或上游堆栈。
-- Token 只记录服务商 `usage_metadata`，未提供时保持空值和 `usage_source=unavailable`，不按字符估算；同时记录首 Token 和总耗时。
-- 真实对话 Trace：根 Span、配置、逐库检索、Embedding、向量查询、可选 Rerank、上下文、LLM 和持久化节点；`meta` 返回 `trace_id`。
-- 真实索引构建 Trace：复用 `index_versions.id` 作为构建 Run ID，记录源校验、Embedding 阶段与批次、向量写入、索引校验和激活；失败闭合运行中节点，重试追加新的批次尝试。
-- `knowledge_activities` 在上传和分块操作发生时保存真实耗时、参数、数量、状态与脱敏错误；新构建 Trace 挂载每份当前文档最新的成功上传／分块节点，重复分块不会重复堆叠历史节点，历史文档没有活动记录时不补造。
-- `observability_spans / model_calls / error_events` 通过可空 `run_id`／`build_id` 分别关联问答与构建；异常时闭合未完成节点，提供合并总览、Run、Trace 详情、原始异常与指纹聚合接口，历史无 Span 的 Run 保持兼容。
-- 异常指纹聚合并发构建、问答与失败知识活动，分别统计去重影响 Run、文档和知识库、首次／最近发生时间和组内最高严重度；知识失败保留活动与知识库定位，不伪造 Run 或 Trace，原始事件接口保持不变。
-- `context_snapshots` 在 LLM 调用前保存实际消息数组、元数据和 SHA‑256 上下文哈希；详情接口按 BuildContext 返回完整快照，旧对话无快照时不做事后重建。
-- Celery 有限重试、指数退避、软／硬超时和独立 Worker 进程。
-- 存活／数据库就绪检查、请求 ID 和统一脱敏错误结构。
+| 步骤 | 已实现 | 验证情况 |
+| --- | --- | --- |
+| 1. 真实解析与云端 OCR | PDF 文字、表格及页码；DOCX 正文、表格、图片 OCR；XLSX/XLS 与 CSV；图片和扫描 PDF 调用视觉 OCR | Word、PDF、Excel 真实解析通过；百炼中文/英文图片 OCR 真实调用通过 |
+| 2. Embedding、索引、检索、Rerank | 通义兼容 Embedding、SQLite 持久化向量、精确余弦检索、百炼原生 Rerank、原件来源 | 百炼真实 Embedding、持久化索引、语义检索和 qwen3-rerank 通过合成资料验收 |
+| 3. LangChain 问答与流式输出 | LangChain Runnable 检索、ChatPromptTemplate + ChatOpenAI、逐段 SSE、历史会话、引用、停止、失败记录 | qwen-plus 真实流式输出、回答事实、原文引用、历史和实际 Token 已通过 API 及侧边页面验收 |
+| 4. 密钥、权限、真实用量 | Fernet 加密 API Key、访问码角色/知识库范围、失效/撤销、HttpOnly 会话、用量与操作审计 | 加密、拒绝越权、知识库隔离、会话归属、撤销和服务商用量透传测试通过 |
 
-## 尚未实现
+本地密钥现已可用，四类模型及完整流程已通过真实云端调用。此前格式错误作为失败历史保留，不计入成功验收。**接口契约测试不等于真实服务验收**，不能据此声称 OCR 准确率、检索效果或问答质量达标。没有密钥时返回明确配置错误，没有示例回答或随机向量兜底。
 
-Word／PDF／Excel 服务端解析、HNSW 索引、价格规则后端与正式账单仍属于后续阶段；OCR 和其他格式文档解析尚未纳入构建 Trace，动态 Token 预算、快照采样与保留清理也尚未实现。React 已接入本 README 中的真实接口，并保留明确标记的浏览器演示回退。当前联调测试使用 HTTP 替身，真实云服务、PostgreSQL／pgvector 和容器运行仍未验收。
+## 启动
 
-## 本地开发
-
-要求 Python 3.12+，并准备 PostgreSQL、Redis 和 S3／MinIO。完整依赖可使用仓库根目录的 Docker Compose。
+Python 3.9+，推荐 3.11+；本次锁定依赖在 macOS Python 3.9 环境验证。
 
 ```bash
-# 在仓库根目录执行一次
-python -m venv .venv
-.venv/bin/pip install -e './backend[dev]'
-cp .env.example .env
-cp .env.example backend/.env
-
-# 生成自己的主密钥，分别写入根目录和 backend/.env
-.venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+python3 -m venv backend/.venv
+backend/.venv/bin/pip install -r backend/requirements.lock.txt
+backend/.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-`backend/.env` 至少设置 `HUB_ENCRYPTION_KEY`；不使用 Compose 时，还需按实际地址设置 `HUB_DATABASE_URL`、`HUB_REDIS_URL` 和 `HUB_S3_*`。
+另一终端运行 `npm run dev`，Vite 将 `/api` 转发至 8000。
+
+- 工作台：http://127.0.0.1:4173/workbench
+- 模型配置：http://127.0.0.1:4173/models
+- OpenAPI 文档：http://127.0.0.1:8000/docs
+- 健康检查：http://127.0.0.1:8000/api/v1/health
+
+此前服务版六个模块已连接本后端，但用户要求恢复原界面。目前活动入口保留原导航、卡片及工作区布局，六模块逐页接回真实接口；原型资料有独立模式入口，浏览器资料未清除。应用草稿和发布快照、关联知识库、提示词、模型、检索参数均保存到数据库。前端对话使用已发布应用，API 支持每个应用关联最多 8 个库。旧示例原型不再作为运行入口，也不自动导入数据库。
+
+## 第一次配置与真实验收
+
+1. 首次启动自动生成 `backend/data/admin-access-token`（仅当前用户可读）。将该访问码填入服务连接页，之后用 HttpOnly Cookie 维持 12 小时服务访问。不需要创建账号或接 SSO。API 也接受 `Authorization: Bearer <访问码>`。
+2. 在「模型配置」分别保存云端 OCR、Embedding、Rerank、LLM 的模型 ID、官方地址和百炼 API Key。密钥留空表示保留旧值，更换服务商/地址必须重新填写。每项点击“测试已保存配置”，会产生真实请求和可能的费用。
+3. 本地默认建议 ID：`qwen-vl-ocr`、`text-embedding-v4`（1024 维）、`qwen3-rerank`、`qwen-plus`。模型可用性和地域以你的百炼账号为准。
+4. 默认兼容地址 `https://dashscope.aliyuncs.com/compatible-mode/v1`；支持账号对应的 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` 等专属官方域名。Rerank 按该域名转换为原生 `/api/v1/services/rerank/text-rerank/text-rerank`。
+5. 新建知识库，上传原件，按「解析 → 检查分块 → 建立索引 → 检索测试 → 创建并发布问答应用 → 在线对话」验收。扫描 PDF/图片需勾选 OCR，勾选后相关图片会发送到模型服务商。
+6. 检查引用内容及来源、问答流、停止、用量日志，再用“模型服务 → 访问权限”创建管理人员或使用者访问码，并指定库范围。使用者只能看到已授权且已开放的库。
+
+云端 OCR/LLM/Embedding 保留 OpenAI 兼容形式的 OpenRouter、AIHubmix 配置，具体模型能力需要分别实测；**本版 Rerank 只适配百炼**，不假设所有服务商都提供统一排序接口。当前每种能力使用一份全局配置，更换 Embedding 后全部库的向量失效，必须重建。
+
+## 状态、来源和一致性
+
+- 文档：`uploaded → parsing → parsed → indexing → ready`。解析失败为 `failed`；索引失败回到 `parsed`，可重试。
+- 文件格式：PDF、DOC/DOCX、MD、PNG/JPG/JPEG/WEBP、XLS/XLSX、CSV。单文件最大 50 MiB，每批最多 20 份、总计 100 MiB。超量返回 413/422，批次失败回滚。
+- PDF 页码来自实际页面；Word 只有段落/表格定位，Excel 只有工作表/行定位。无可靠页码时为 `null`，不编造 Word 页码。
+- 解析结果、分块、向量、任务、会话、引用、用量及审计都存入数据库。分块重建以原始解析结果为依据，避免重复拼接重叠文本；重建会覆盖手工修订。
+- 修改分块后旧向量清除，整个文档暂退出检索，重新建立索引后恢复。更换模型配置、分块参数会使旧索引失效；分块参数变更后须主动重新分块再索引。
+- 索引先在内存中收集全部批次向量，再以事务提交；校验向量数量、数值、维度和版本，失败不标记可用。
+- 服务重启把中断的解析/索引/问答标记为失败；目前后台执行采用本机线程任务，不具备跨机器队列和自动断点续传。失败可在界面重试。
+- 下载强制附件，不执行原文件；同库文件名或 SHA-256 重复返回 409。删除非空知识库需要先清理文件。
+- 文字内容上限 500 万字符、文档解压上限 200 MiB、PDF 最多 200 页、表格最多 20 万单元格；OCR 单图最多 15 MiB，分块最多 2 万条。
+
+## 访问范围和密钥
+
+- 主界面角色来自服务端主体，没有本地角色切换；历史 Local Storage 不授予 API 权限。
+- 管理员管理配置、全部资料、访问码、调用日志和审计。
+- 管理人员管理其被授权的知识库，可新建知识库并自动获得新库范围，不能修改模型密钥和访问码。
+- 使用者只能读取、检索及询问被授权且开放的库，不能上传、解析、索引或修改资料。
+- 会话归属服务访问主体，已撤销/过期访问码不再能访问 API。跨库文件 ID 和分块 ID 仍检查范围。
+- 服务商 API Key 用 `master.key` 加密后入库，不返回前端。访问码只存 SHA-256 摘要（初始化码保存在本机受限文件）；创建的其他码只在响应里显示一次。
+- 浏览器不使用 Local Storage 保存真实密钥和访问码。Cookie 为 HttpOnly、SameSite=Strict；默认仅本机 HTTP，不面向公开网络部署。若部署到 HTTPS，需配置 Secure Cookie、同源 API 代理、访问限流和备份策略。
+- 请求日志不记录 Authorization 和密钥；异常不返回供应商原始敏感报文。LangChain 调用明确关闭 LangSmith 追踪，不向未配置的追踪服务发送资料。
+
+## API 概览
+
+前缀 `/api/v1`，完整字段见 OpenAPI。除健康检查、服务访问码会话入口外，均需服务访问码/会话。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/workbench` | 权限内的真实资产统计、应用和任务 |
+| GET | `/model-catalog` | 已认证主体可见的模型名称/配置状态，不含密钥 |
+| GET / POST | `/applications` | 权限过滤列表/创建草稿 |
+| GET / PUT / DELETE | `/applications/{id}` | 读取/带 version 保存草稿/删除已撤回应用 |
+| POST | `/applications/{id}/publish` | 校验索引/配置并发布独立快照，body 为 `{version}` |
+| POST | `/applications/{id}/unpublish` | 撤回并请求停止相关在途生成 |
+| GET / POST | `/knowledge` | 列表（q、department、limit、offset）/创建 |
+| GET / PATCH / DELETE | `/knowledge/{kbId}` | 详情/更新/删除空库 |
+| GET / POST | `/knowledge/{kbId}/documents` | 分页文件列表/上传 multipart files |
+| GET / DELETE | `/knowledge/{kbId}/documents/{docId}` | 文件详情/删除 |
+| GET | `/knowledge/{kbId}/documents/{docId}/original` | 下载原件 |
+| POST | `/knowledge/{kbId}/documents/{docId}/parse` | `{ocr: boolean}`，返回 202 + jobId |
+| GET | `/knowledge/{kbId}/jobs` | 任务状态及错误 |
+| GET | `/knowledge/{kbId}/documents/{docId}/chunks` | 分页真实分块 |
+| PATCH | `/knowledge/{kbId}/chunks/{chunkId}` | 修订文字，清除旧索引 |
+| POST | `/knowledge/{kbId}/documents/{docId}/rechunk` | 按当前参数重切 |
+| POST | `/knowledge/{kbId}/documents/{docId}/index` | 实际 Embedding 任务 |
+| POST | `/knowledge/{kbId}/search` | `{query,topK,threshold,rerank}` |
+| GET | `/model-configs` | 只返回配置和 configured，不返回密钥 |
+| PUT | `/model-configs/{ocr|embedding|rerank|llm}` | 加密保存配置 |
+| POST | `/model-configs/{capability}/test` | 真实服务测试 |
+| GET / POST | `/chat/sessions` | 当前主体的会话/创建（正式应用入口传 assistantId，使用服务端发布快照） |
+| GET | `/chat/sessions/{id}` | 会话及消息 |
+| POST | `/chat/sessions/{id}/stream` | `{question}`，SSE 增量输出 |
+| POST | `/chat/runs/{id}/stop` | 请求停止 |
+| GET | `/usage-logs`、`/chat-runs`、`/audit-logs` | 模型用量、问答请求、操作审计 |
+| POST / DELETE | `/access/session` | 建立/断开 HttpOnly 服务会话 |
+| GET | `/access/me` | 当前服务权限 |
+| GET / POST / DELETE | `/access/keys`、`/access/keys/{id}` | 列表、创建、撤销访问码 |
+
+SSE 事件：`start → stage → citations → token* → done`，失败为 `error`。服务商未返回 Token 时数据库记 `null`，不以字符数估算；停止时可能拿不到最终服务商用量。问答请求记录首字延时、总耗时、完成/失败/停止状态；各模型调用单独记录实际耗时及服务商返回用量。
+
+## 应用版本与删除保护
+
+应用表 `applications` 分开存储 `draft`、`publishedConfig` 和各自版本；`application_knowledge` 维护两者关联库的并集，并通过外键保护知识库。保存草稿使用乐观版本检查，陈旧页面提交返回 409。发布会校验所有关联库均有当前向量模型的可用索引，且具备模型配置和访问范围。
+
+会话记录 assistantId/assistantVersion 以及创建时的发布配置。外部传入 prompt/kbIds 不覆盖应用快照；每次生成重新检查应用发布、权限和模型状态。重新发布后旧版本会话返回 409，提示新建；撤回后不能新建或继续生成。编辑草稿不影响已发布快照。删除保留已产生的历史会话，但不允许继续向已删除应用提问。
+
+普通使用者只读取已发布快照；管理人员只能编辑其有权限的关联库应用。模型配置变化会令发布快照暂不可用，需按提示重建索引或重新发布。问答日志补充保存回答、应用 ID、库范围和引用，列表支持服务端分页。
+
+## 数据目录、备份与部署限制
+
+`RAG_DATA_DIR` 默认为 `backend/data`，包含：
+
+- `hub.sqlite3` 及 SQLite WAL/SHM：元数据和所有真实业务记录。
+- `originals/`：原文件，以 UUID 命名。
+- `master.key`：解密服务商密钥所必需，必须和数据库一起备份。
+- `admin-access-token`：初始化管理员访问码。
+
+数据目录已被 Git 忽略，目录权限 0700，密钥文件权限 0600。`RAG_ALLOWED_ORIGINS` 默认 `http://127.0.0.1:4173,http://localhost:4173`，前端换端口时同步配置。
+
+一致备份：先停止 API，复制整个数据目录；恢复时同样先停服务，再整体恢复。不要只复制数据库或只复制原文件。文件系统与 SQLite 不是跨系统事务，强制退出时可能留下未引用原件；本版不自动清理孤立文件，也没有删除回收站。
+
+向量使用 SQLite 中的持久化 JSON + 精确余弦扫描，是单机可用的真实检索实现，并非 ANN 引擎。每次检索最多 2 万条候选；大规模部署需要迁移专用向量引擎。当前没有真实云端发布，既有 Sites 静态托管不能直接运行 Python 服务。
+
+## 测试与证据
 
 ```bash
-cd backend
-../.venv/bin/alembic upgrade head
-../.venv/bin/uvicorn app.main:app --reload --port 8000
-
-# 另开终端，仍在 backend 目录
-../.venv/bin/celery -A workers.celery_app.celery_app worker --loglevel=INFO --concurrency=2
+backend/.venv/bin/python -m pytest backend/tests -q
+npm test
+npm run build
 ```
 
-API 文档位于 `http://localhost:8000/docs`。启动前必须运行迁移；生产环境禁止用 `create_all` 代替 Alembic。
+最近一次后端 31 项、前端 36 项通过（源码清理后已将有效服务测试迁移至活动入口，移除重复旧版测试），生产构建成功。后端测试覆盖应用快照/发布/撤回/重开/权限及存储重开、原件一致、解析、来源坐标、重切稳定性、云接口请求契约、索引失效、检索隔离、重排、LangChain SSE、失败日志、服务商用量、访问码范围、会话归属、撤销及数据库迁移。前端覆盖原有业务流程和中文 UTF-8/CRLF 分片流的解析。
 
-## Docker Compose
+Codex 内实测：使用真实服务访问码连接、创建“真实解析验收”、上传并解析 `差旅制度.docx`、`差旅标准.xlsx`、`差旅说明.pdf`，检查 Word 原文/表格分块。证据：`docs/screenshots/real-parsing-word.png`、`real-model-settings.png`。新增页面实测：六模块正式路由、工作台统计、草稿保存/刷新、缺少模型时发布被拒绝、操作审计。截图 `workbench-live.png`、`applications-live.png`、`knowledge-live-chunks.png`。外部模型的最新成功证据见文末真实百炼验收记录。
 
-在仓库根目录配置 `.env` 后执行：
+参考官方接口：[百炼视觉接口](https://help.aliyun.com/zh/model-studio/qwen-vl-compatible-with-openai)、[Embedding](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api)、[Rerank](https://help.aliyun.com/zh/model-studio/text-rerank-api)、[LangChain ChatOpenAI](https://docs.langchain.com/oss/python/integrations/chat/openai)、[PyMuPDF 文字提取](https://pymupdf.readthedocs.io/en/latest/recipes-text.html)。
+
+## 本机服务管理（已切换）
+
+`python3 scripts/local_service.py doctor` 检查构建、数据库和模型配置，不输出密钥。
+
+完成页面接入及验收后，先停止 Vite 开发服务，再运行：
 
 ```bash
-docker compose config
-docker compose up --build
+npm run build
+python3 scripts/local_service.py start
+python3 scripts/local_service.py status
+python3 scripts/local_service.py stop
 ```
 
-Compose 启动 `frontend`、`api`、`worker`、`postgres`、`minio`、`redis`，并通过一次性 `minio-init` 创建私有桶。API 启动时先执行 Alembic，Worker 等待 API 就绪后启动。当前开发机未安装 Docker，因此仓库只完成了 Compose 静态校验，尚未进行容器运行验收。
+服务仅监听本机 127.0.0.1:4173，同一进程提供前端和 API。工具只停止自己管理且经过命令核对的进程，不会自动杀掉占用端口的其他服务。进程脱离终端运行，日志在 `backend/data/runtime/service.log`；尚未安装登录自启动。当前已停止 Vite 和 8000 开发服务，由正式构建与 API 同进程提供 4173 服务；已实测停止/启动后数据不变。
 
-## 知识库与 Markdown 接口
+运行中备份：`python3 scripts/local_service.py backup`。工具在数据库写锁内创建一致 SQLite 快照，打包必要密钥及所有被引用原件，逐件核对 SHA256 并检查压缩包。备份包含私有数据及密钥，请保留在受保护目录。恢复时先停止服务，将备份解压到新的空数据目录，核对 `manifest.json`、数据库和原件后，以 `RAG_DATA_DIR` 指向该目录启动；不要覆盖运行中的数据目录。隔离目录恢复已纳入测试。
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| `GET / POST` | `/api/v1/knowledge-bases` | 知识库列表／创建 |
-| `GET / PATCH / DELETE` | `/api/v1/knowledge-bases/{id}` | 详情／设置／非空删除保护 |
-| `GET / POST` | `/api/v1/knowledge-bases/{id}/documents` | 文档列表／multipart Markdown 上传 |
-| `GET / DELETE` | `/api/v1/documents/{id}` | 文档详情／删除原件及分块 |
-| `POST` | `/api/v1/documents/{id}/preview` | 按参数由 LangChain 重切并持久化分块 |
-| `GET` | `/api/v1/documents/{id}/chunks` | 查询持久化分块 |
-| `PATCH` | `/api/v1/chunks/{id}` | 编辑正文并标记 `pending_index` |
+## 2026-12-06 本轮验收记录
 
-上传接口当前只接受 `.md`。同名或同 SHA‑256 文件会返回冲突；重复预览在事务内替换旧分块，不产生重复序号。预览只保存分块，需另行创建索引版本才会调用 Embedding。
+- 活动前端：原导航、工作台欢迎区与卡片、应用卡片、对话结构；真实服务模式六模块使用 API，原型资料独立保留。
+- 四步导入：在 Codex 侧边选择合成资料 `docs/fixtures/本机流程验收.md`，执行上传、解析并显示真实正文与 Markdown 来源。保持待索引状态，未制造随机向量。
+- 应用草稿：差旅资料助手选择 qwen-plus 并保存，刷新后保留；点击发布被服务端明确拒绝，原因是关联库没有可用索引。
+- 前端 41 项、后端 31 项测试通过，生产构建通过。测试中的模型 HTTP/SSE 模拟仍只代表契约验证。
+- 正式构建在 127.0.0.1:4173 运行；重启前后 2 个库、6 个文件、7 个分块一致，6 份原件逐件 SHA256 校验通过；SPA 六路由返回正常。
+- 备份：本轮生成一致性压缩包并校验；隔离恢复测试通过。备份及密钥不提交 Git。
+- 原待验收项已在后续真实百炼验收中完成，详见下一节。
 
-## 版本化向量索引接口
+## 2026-12-06 真实百炼全链路验收（已通过）
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| `POST / GET` | `/api/v1/knowledge-bases/{id}/index-versions` | 创建构建任务／查询版本列表 |
-| `GET` | `/api/v1/index-versions/{id}` | 查询构建进度、耗时、用量和失败信息 |
+模型：qwen-vl-ocr、text-embedding-v4（1024 维）、qwen3-rerank、qwen-plus。使用独立的合成资料知识库，未将示例界面的虚构原件导入真实数据库。
 
-索引构建通过 `index.build` 任务交给 Worker，LangChain 调用 OpenAI 兼容的 Embedding 接口。每次构建生成不可变向量快照；全部批次成功且维度一致后才激活新版本，失败时保留旧活动版本。当前使用 pgvector 向量字段，尚未建立 HNSW 索引。
-
-## 向量检索接口
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| `POST` | `/api/v1/knowledge-bases/{id}/retrieval` | 活动索引向量召回、阈值过滤和可选 Rerank |
-
-请求字段为 `query`、`top_k`、`candidate_k`、`similarity_threshold`、`rerank`。响应包含活动版本 ID、候选数量、Embedding／Rerank／总耗时，以及每项的来源快照、向量分数和重排分数。通义使用 `reranks`，OpenRouter／AIHubmix 使用 `rerank`；兼容顶层和通义 `output.results` 响应结构。
-
-## 应用、会话与问答接口
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| `GET / POST` | `/api/v1/assistants` | 应用列表／创建 |
-| `PATCH` | `/api/v1/assistants/{id}` | 修改检索、提示词和发布配置 |
-| `GET / POST` | `/api/v1/assistants/{id}/conversations` | 会话列表／创建 |
-| `GET / DELETE` | `/api/v1/conversations/{id}` | 消息与引用详情／删除会话 |
-| `POST` | `/api/v1/conversations/{id}/messages/stream` | SSE 检索增强流式回答 |
-| `GET` | `/api/v1/query-runs` | 最近 200 条问答日志，可选 `kb_id` 筛选 |
-
-SSE 依次发送 `meta`、`citations`、多个 `token` 和 `done`；失败发送 `error`。`meta` 同时返回 `trace_id`。回答完成后保存消息、不可变引用快照和服务商 Token 用量。客户端断开时记录 `stopped`，异常记录 `failed`，不会将部分回答标记为成功。
-
-## 可观测接口（阶段 B）
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| `GET` | `/api/v1/observability/summary` | 构建与问答合并指标、状态、7 日趋势和慢模型调用 |
-| `GET` | `/api/v1/observability/runs` | 构建与对话 Run 列表；支持 `search/status/provider/kind/limit` |
-| `GET` | `/api/v1/observability/runs/{run_id}` | 问答 ID 或索引版本 ID 对应的 Run、父子 Span、模型调用用量和 BuildContext 完整快照；历史无 Trace 时 `spans=[]` |
-| `GET` | `/api/v1/observability/errors` | 构建与问答原始逐条异常事件，保留审计与下钻能力 |
-| `GET` | `/api/v1/observability/errors/groups` | 合并 Run 异常与失败知识活动；按指纹统计发生次数、去重影响 Run／文档／知识库、最高严重度和首次／最近发生时间，并提供 Trace 或知识库定位 |
-
-`estimated_cost` 始终为 `null`，缺失 Token 不估算；密钥、请求头和 Base64 不进入观测字段。完整 Prompt 仅来自 LLM 调用前的真实 `context_snapshots`，不对历史对话事后补造；原文包含企业内容，当前角色选择不是安全边界。价格规则和正式账单仍未实现。
-
-## OCR 接口
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| `POST` | `/api/v1/ocr/recognize` | multipart 同步识别，返回 `201` |
-| `POST` | `/api/v1/ocr/recognize/async` | multipart 保存原图并入队，返回 `202` 和 `queued` |
-| `GET` | `/api/v1/ocr/{result_id}` | 查询持久化状态和结果 |
-| `POST` | `/api/v1/ocr/{result_id}/retry` | 从失败记录保存的原图创建同步重试，返回 `201` |
-
-异步请求示例：
+验收顺序：上传 Markdown 与中文/英文图片 → 核对原件 SHA256 → 实际 OCR 与解析 → 真实 Embedding 索引 → 语义检索及 Rerank → 发布应用 → LangChain SSE 问答 → 核对引用原文 → 四类模型实际用量与问答日志。该脚本直接请求正在运行的本机 API，没有 MockTransport。执行命令：
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/ocr/recognize/async \
-  -F 'model_config_id=你的通义OCR模型配置UUID' \
-  -F 'file=@./scan.png'
+backend/.venv/bin/python scripts/accept_bailian.py
 ```
 
-只支持服务商类型为通义、能力为 LLM 且远程模型 ID 含 `ocr` 的配置。OCR 失败不会返回示例文本，也不会在错误中暴露 API Key 或上游堆栈。
+每次运行创建独立验收知识库、应用和会话，调用真实百炼并产生少量用量。报告存入 `backend/data/runtime/cloud-acceptance.json`。本次脱敏的合成资料报告在 `docs/acceptance/bailian-live-2026-12-06.json`，不包含 API Key。
 
-## 自测
+- OCR 正确提取 QS-2026-1206 及“归档期限：7个工作日”。
+- 回答正确包含 7 个工作日与三项材料，正文显示来源 [1]。API 验收观察到多次 token 事件，完成状态及用量均落库。
+- Codex 侧边实际发送问题并收到回答；点击 [1] 展示真实 Markdown 原文与原件下载链接。该次问答输入 252、输出 43、合计 295 Tokens，页面与后端日志一致。
+- 修复 OCR 用量缺少知识库关联的问题，OCR 调用现可与同库 Embedding、Rerank、LLM 一同追踪；相应回归测试通过。
+- 服务重启后，验收应用仍可对话、文档仍已索引、原件哈希正确、会话回答与四类模型用量仍存在。已再次生成校验后的本机备份。
 
-```bash
-cd backend
-../.venv/bin/ruff check app tests workers migrations
-../.venv/bin/pytest
-```
-
-当前 66 项测试覆盖配置、密钥、LangChain 模型网关、同步／异步 OCR、知识库与模型引用保护、Markdown 持久化分块、版本化索引、活动版本切换、余弦召回、候选池重排、不可变快照、应用发布约束、会话持久化、SSE 引用与增量回答、多轮上下文、Token 有／无返回、失败脱敏、日志筛选和迁移；观测测试覆盖真实问答与构建 Trace 树、上传／分块活动同链挂载、重复分块仅采用最新记录、18／6／24 Token、构建维度失败闭合、重试第 2 次尝试、完整快照与网关实际输入一致、用量缺失警告、异常脱敏、跨问答／构建异常指纹聚合、失败上传／分块影响范围与无虚构 Run，以及历史无 Span Run 的兼容读取。测试中的云响应由测试替身提供，**不代表已经使用真实 OpenRouter、AIHubmix 或通义账号完成云端联调**，也不代表 PostgreSQL／pgvector、Docker 或 HNSW 已验收。
+页面证据：`docs/screenshots/bailian-live-answer.png`、`bailian-live-citation.png`、`bailian-live-usage.png`。本次结论是该本地版本和合成验收样例的完整链路通过，不将单次样例视为任意业务资料的质量统计。

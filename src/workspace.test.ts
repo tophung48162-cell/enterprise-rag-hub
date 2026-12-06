@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceTasks, detectKind, getModelDependents, logKnowledgeIds, rechunkKnowledge, restoreChunkSource, retrieveChunks, seed, shouldReadFileContent, splitContent, validateFiles } from './workspace'
+import { advanceTasks, detectKind, rechunkKnowledge, retrieveChunks, seed, splitContent, validateFiles } from './workspace'
 
 describe('knowledge ingestion', () => {
   it('recognizes all required formats and rejects unsupported data', () => {
@@ -46,32 +46,5 @@ describe('knowledge ingestion', () => {
     state.chunks.find((c) => c.title === '过桥米线')!.indexed = false
     expect(retrieveChunks(state, ['cuisine'], '过桥米线食材').some((c) => c.title === '过桥米线')).toBe(false)
     expect(retrieveChunks(state, ['cuisine'], '量子计算芯片')).toHaveLength(0)
-  })
-  it('reads Markdown and CSV only after all file validations pass', () => {
-    expect(shouldReadFileContent({ name: 'guide.md', size: 100 })).toBe(true)
-    expect(shouldReadFileContent({ name: 'data.csv', size: 100 })).toBe(true)
-    expect(shouldReadFileContent({ name: 'large.md', size: 51 * 1024 * 1024 })).toBe(false)
-    expect(shouldReadFileContent({ name: 'empty.csv', size: 0 })).toBe(false)
-    expect(shouldReadFileContent({ name: 'guide.md', size: 100 }, ['guide.md'])).toBe(false)
-    expect(shouldReadFileContent({ name: 'script.exe', size: 100 })).toBe(false)
-  })
-  it('finds every LLM, Embedding and Rerank dependency before model changes', () => {
-    const state = structuredClone(seed)
-    const dependents = (name: string) => getModelDependents(state, state.models.find((model) => model.name === name)!)
-    expect(dependents('qwen-plus')).toHaveLength(3)
-    expect(dependents('qwen-plus')[0]).toContain('问答应用')
-    expect(dependents('text-embedding-v4').some((item) => item.includes('Embedding'))).toBe(true)
-    expect(dependents('qwen3-rerank').some((item) => item.includes('Rerank'))).toBe(true)
-    expect(dependents('gemini-flash')).toEqual([])
-  })
-  it('removes shared overlap before rebuilding instead of duplicating content', () => {
-    const source = restoreChunkSource([{ text: 'abcde' }, { text: 'defgh' }, { text: 'ghij' }])
-    expect(source).toBe('abcdefghij')
-    expect(splitContent(source, 5, 2)).toEqual(['abcde', 'defgh', 'ghij'])
-    expect(restoreChunkSource([{ text: '第一章' }, { text: '第二章' }])).toBe('第一章\n\n第二章')
-  })
-  it('keeps every knowledge source on multi-knowledge logs and supports legacy records', () => {
-    expect(logKnowledgeIds({ kbId: 'legacy' })).toEqual(['legacy'])
-    expect(logKnowledgeIds({ kbId: 'primary', kbIds: ['primary', 'secondary'] })).toEqual(['primary', 'secondary'])
   })
 })

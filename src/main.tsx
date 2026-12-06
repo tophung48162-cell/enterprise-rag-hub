@@ -41,9 +41,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     >
       <AntApp>
         <BrowserRouter>
-          <App />
+          <App initialMode="live" />
         </BrowserRouter>
       </AntApp>
     </ConfigProvider>
   </React.StrictMode>,
 )
+

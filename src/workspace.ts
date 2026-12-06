@@ -1,18 +1,18 @@
 export type FileKind = 'PDF' | 'Word' | 'Markdown' | '图片' | '表格'
-export type BuildState = 'ready' | 'processing' | 'failed' | 'uploaded' | 'pending'
+export type BuildState = 'ready' | 'processing' | 'failed'
 export interface HubKnowledge {
   id: string; name: string; description: string; department: string; color: string;
   published: boolean; managed: boolean; embedding: string; rerank: string; updated: string;
-  chunkSize?: number; overlap?: number; strategy?: string; embeddingId?: string; rerankId?: string; activeIndexVersionId?: string
+  chunkSize?: number; overlap?: number; strategy?: string
 }
 export interface HubDocument {
   id: string; kbId: string; name: string; kind: FileKind; size: string;
   state: BuildState; chunks: number; progress: number; parser: string; updated: string
 }
 export interface HubTask { id: string; kbId: string; fileIds: string[]; state: BuildState; progress: number; created: string; error?: string }
-export interface HubModel { id: string; name: string; provider: string; type: 'LLM' | 'Embedding' | 'Rerank'; enabled: boolean; dimension?: number; providerId?: string }
-export interface HubProvider { id: string; name: string; url: string; configured: boolean; latency: number; kind?: 'tongyi' | 'openrouter' | 'aihubmix'; enabled?: boolean }
-export interface HubLog { id: string; kbId: string; kbIds?: string[]; query: string; answer: string; model: string; input: number; output: number; duration: number; time: string; citations: number; role: string }
+export interface HubModel { id: string; name: string; provider: string; type: 'LLM' | 'Embedding' | 'Rerank'; enabled: boolean; dimension?: number }
+export interface HubProvider { id: string; name: string; url: string; configured: boolean; latency: number }
+export interface HubLog { id: string; kbId: string; query: string; answer: string; model: string; input: number; output: number; duration: number; time: string; citations: number; role: string }
 export interface HubChunk { id: string; documentId: string; kbId: string; title: string; text: string; page: number; indexed: boolean }
 export interface HubAssistant { id: string; name: string; description: string; kbIds: string[]; model: string; prompt: string; topK: number; threshold: number; rerank: boolean; published: boolean; managed: boolean }
 export interface HubChatMessage { id: string; role: 'user' | 'assistant'; text: string; citationIds: string[]; tokens?: number; duration?: number }
@@ -122,20 +122,6 @@ export function validateFiles(files: { name: string; size: number }[], currentNa
   })
 }
 
-export function shouldReadFileContent(file: { name: string; size: number }, currentNames: string[] = []) {
-  return /\.(md|csv)$/i.test(file.name) && !validateFiles([file], currentNames)[0].error
-}
-
-export function getModelDependents(state: HubState, model: HubModel): string[] {
-  return [
-    ...state.knowledge.flatMap((kb) => [
-      ...(kb.embedding === model.name ? [`知识库「${kb.name}」的 Embedding`] : []),
-      ...(kb.rerank === model.name ? [`知识库「${kb.name}」的 Rerank`] : []),
-    ]),
-    ...state.assistants.filter((assistant) => assistant.model === model.name).map((assistant) => `问答应用「${assistant.name}」的 LLM`),
-  ]
-}
-
 export function advanceTasks(state: HubState): HubState {
   if (!state.tasks.some((task) => task.state === 'processing')) return state
   const tasks = state.tasks.map((task) => task.state !== 'processing' ? task : { ...task, progress: Math.min(100, task.progress + 8), state: (task.progress + 8 >= 100 ? 'ready' : 'processing') as BuildState })
@@ -169,26 +155,10 @@ export function splitContent(text: string, target: number, overlap: number): str
   return chunks
 }
 
-export function restoreChunkSource(chunks: Pick<HubChunk, 'text'>[]): string {
-  return chunks.reduce((source, chunk) => {
-    if (!source) return chunk.text
-    const maxOverlap = Math.min(source.length, chunk.text.length)
-    let shared = 0
-    for (let size = maxOverlap; size > 0; size -= 1) {
-      if (source.endsWith(chunk.text.slice(0, size))) { shared = size; break }
-    }
-    return `${source}${shared ? '' : '\n\n'}${chunk.text.slice(shared)}`
-  }, '')
-}
-
-export function logKnowledgeIds(log: Pick<HubLog, 'kbId' | 'kbIds'>): string[] {
-  return log.kbIds?.length ? log.kbIds : [log.kbId]
-}
-
 export function rechunkKnowledge(state: HubState, kbId: string, target: number, overlap: number): HubState {
   const docs = state.documents.filter((doc) => doc.kbId === kbId)
   const replacements = docs.flatMap((doc) => {
-    const text = restoreChunkSource(state.chunks.filter((chunk) => chunk.documentId === doc.id))
+    const text = state.chunks.filter((chunk) => chunk.documentId === doc.id).map((chunk) => chunk.text).join('\n\n')
     return splitContent(text, target, overlap).map((text, index) => ({ id: uid('chunk'), kbId, documentId: doc.id, title: doc.name.replace(/\.[^.]+$/, '') + ` · 分块 ${index + 1}`, text, page: index + 1, indexed: false }))
   })
   return { ...state, chunks: [...state.chunks.filter((chunk) => chunk.kbId !== kbId), ...replacements] }

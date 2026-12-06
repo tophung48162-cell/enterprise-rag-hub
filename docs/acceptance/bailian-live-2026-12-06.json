@@ -1,0 +1,133 @@
+{
+  "started": "2026-12-06T08:58:01.592874+00:00",
+  "status": "passed",
+  "checks": {
+    "original_file_sha256": true,
+    "cloud_ocr_content": true,
+    "real_embedding_index": true,
+    "semantic_retrieval_and_rerank": true,
+    "application_published": true,
+    "langchain_stream_and_answer": true,
+    "persisted_history_and_citation_sources": true,
+    "provider_usage_and_run_logs": true,
+    "service_restart_preserved_index_history_originals_and_usage": true
+  },
+  "models": {
+    "ocr": "qwen-vl-ocr",
+    "embedding": "text-embedding-v4",
+    "rerank": "qwen3-rerank",
+    "llm": "qwen-plus"
+  },
+  "kbId": "77942c49b0c141b0ae0270c55dfb4027",
+  "documentIds": [
+    "b5c10d7fd11b49498ed63387e8ce5d17",
+    "18865bef181248bab52f0326dd4c5a63"
+  ],
+  "ocrText": "```markdown\n# QINGSONG ARCHIVE\n\nCODE QS-2026-1206\n\n归档期限：7个工作日\n\n```",
+  "applicationId": "90d0e13937d946fb8e75bc1165c5ac87",
+  "sessionId": "a55b53267bad479c8f043d811142f7ab",
+  "answer": "青松项目验收后应在 **7 个工作日内** 归档 [1][2]。  \n必交的三项材料是：**验收单、变更记录、签字版交付清单** [1]。",
+  "tokenEvents": 11,
+  "runId": "61c4a8f2d6de4b2eb58aa8465e58f8ae",
+  "usage": {
+    "input_tokens": 252,
+    "output_tokens": 45,
+    "total_tokens": 297,
+    "input_token_details": {
+      "cache_read": 0
+    },
+    "output_token_details": {}
+  },
+  "usageLogs": [
+    {
+      "capability": "llm",
+      "model": "qwen-plus",
+      "status": "completed",
+      "totalTokens": 297,
+      "inputTokens": 252,
+      "outputTokens": 45,
+      "durationMs": 2124.4865419999996,
+      "providerRequestId": null
+    },
+    {
+      "capability": "rerank",
+      "model": "qwen3-rerank",
+      "status": "completed",
+      "totalTokens": 187,
+      "inputTokens": null,
+      "outputTokens": null,
+      "durationMs": 232.76137500000084,
+      "providerRequestId": "d9233620-9075-93da-9136-2bd47093730f"
+    },
+    {
+      "capability": "embedding",
+      "model": "text-embedding-v4",
+      "status": "completed",
+      "totalTokens": 20,
+      "inputTokens": 20,
+      "outputTokens": null,
+      "durationMs": 216.0757499999999,
+      "providerRequestId": "4877451d-e7d7-9907-a244-8031006ad3e4"
+    },
+    {
+      "capability": "rerank",
+      "model": "qwen3-rerank",
+      "status": "completed",
+      "totalTokens": 187,
+      "inputTokens": null,
+      "outputTokens": null,
+      "durationMs": 241.67466599999977,
+      "providerRequestId": "393f1b90-b67c-9c93-8c12-39d9c4295468"
+    },
+    {
+      "capability": "embedding",
+      "model": "text-embedding-v4",
+      "status": "completed",
+      "totalTokens": 20,
+      "inputTokens": 20,
+      "outputTokens": null,
+      "durationMs": 267.54783400000014,
+      "providerRequestId": "f33855c2-5f1a-9fe6-8732-6c103be0b08c"
+    },
+    {
+      "capability": "embedding",
+      "model": "text-embedding-v4",
+      "status": "completed",
+      "totalTokens": 33,
+      "inputTokens": 33,
+      "outputTokens": null,
+      "durationMs": 311.925875,
+      "providerRequestId": "67598ed4-ad34-9b95-9e60-f5a4fa06e0d3"
+    },
+    {
+      "capability": "ocr",
+      "model": "qwen-vl-ocr",
+      "status": "completed",
+      "totalTokens": 445,
+      "inputTokens": 413,
+      "outputTokens": 32,
+      "durationMs": 767.8089999999997,
+      "providerRequestId": "chatcmpl-f3d533b0-e474-952e-94cc-3e74d0c53658"
+    },
+    {
+      "capability": "embedding",
+      "model": "text-embedding-v4",
+      "status": "completed",
+      "totalTokens": 89,
+      "inputTokens": 89,
+      "outputTokens": null,
+      "durationMs": 368.7228749999996,
+      "providerRequestId": "91e24790-1351-9fb0-85c5-cc740200c4bc"
+    }
+  ],
+  "finished": "2026-12-06T08:58:08.596466+00:00",
+  "browserAcceptance": {
+    "answerFacts": "7 个工作日；验收单、变更记录、签字版交付清单",
+    "citationsOpened": true,
+    "displayedProviderUsage": {
+      "input": 252,
+      "output": 43,
+      "total": 295
+    }
+  }
+}

@@ -7,22 +7,11 @@ dist/
 !.env.example
 .vite/
 coverage/
-.tmp/
-playwright-report/
-test-results/
 
-# Python 后端
-.venv/
+
+# Backend runtime and private originals
+backend/.venv/
+backend/data/
 __pycache__/
-*.py[cod]
-*.egg-info/
 .pytest_cache/
-.ruff_cache/
-.mypy_cache/
-htmlcov/
-backend/.pytest_cache/
-
-# 本地工具、授权凭据、托管标识和交接记录不进入公开仓库
-.tools/
-.openai/
-项目交接文档.md
+*.pyc

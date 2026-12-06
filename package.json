@@ -1,8 +1,6 @@
 {
   "name": "enterprise-rag-hub-prototype",
   "private": true,
-  "description": "知枢 · 企业知识中台前端原型",
-  "license": "MIT",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -10,7 +8,10 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "local:start": "python3 scripts/local_service.py start",
+    "local:stop": "python3 scripts/local_service.py stop",
+    "local:status": "python3 scripts/local_service.py doctor",
+    "local:backup": "python3 scripts/local_service.py backup"
   },
   "dependencies": {
     "@ant-design/icons": "^6.0.0",
@@ -21,7 +22,6 @@
     "react-router-dom": "^7.9.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
