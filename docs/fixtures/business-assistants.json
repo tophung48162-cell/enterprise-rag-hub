@@ -1,0 +1,41 @@
+[
+  {
+    "name": "地方饮食知识助手",
+    "description": "查询地方名菜、食材与饮食文化，回答附原文依据。",
+    "model": "qwen-plus",
+    "prompt": "你是地方饮食知识助手。请仅依据提供的资料回答，资料不足时明确说明，并标注来源。",
+    "topK": 5,
+    "threshold": 0.35,
+    "rerank": true,
+    "published": true,
+    "knowledgeNames": [
+      "特色菜知识库"
+    ]
+  },
+  {
+    "name": "员工服务助手",
+    "description": "解答差旅报销、休假制度与日常行政问题。",
+    "model": "qwen-plus",
+    "prompt": "你是企业员工服务助手。仅根据企业制度回答，清楚说明申请流程，并提供引用。",
+    "topK": 5,
+    "threshold": 0.35,
+    "rerank": true,
+    "published": true,
+    "knowledgeNames": [
+      "企业制度与员工服务"
+    ]
+  },
+  {
+    "name": "产品支持助手",
+    "description": "面向交付人员，检索产品说明和接口使用规范。",
+    "model": "qwen-plus",
+    "prompt": "你是产品支持助手，请依据产品文档回答。",
+    "topK": 5,
+    "threshold": 0.35,
+    "rerank": true,
+    "published": false,
+    "knowledgeNames": [
+      "产品与技术文档"
+    ]
+  }
+]

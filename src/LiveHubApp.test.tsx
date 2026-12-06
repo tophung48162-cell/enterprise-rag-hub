@@ -154,3 +154,20 @@ it('shows the original business cards from the API and keeps acceptance librarie
   fireEvent.click(screen.getByRole('button',{name:'返回业务知识库'}))
   expect(await screen.findByRole('button',{name:'特色菜知识库'})).toBeTruthy()
 }, 15000)
+
+
+it('starts a usable business conversation after viewing history from a removed acceptance app', async () => {
+  const assistant={id:'food',name:'地方饮食知识助手',published:true,canChat:true,model:'qwen-plus',kbIds:['kb1'],description:'饮食资料问答',unavailableReasons:[]}
+  mockApi({
+    '/api/v1/applications?limit=200&offset=0':{items:[assistant],total:1},
+    '/api/v1/chat/sessions?limit=200':{items:[{id:'old-session',title:'旧的验收对话',assistantId:'removed-app'}]},
+    '/api/v1/chat/sessions/old-session':{assistantId:'removed-app',messages:[]},
+  })
+  show('/chat')
+  await screen.findByText('你好，我是地方饮食知识助手')
+  fireEvent.click(screen.getByRole('button',{name:/旧的验收对话/}))
+  expect(await screen.findByText('此历史会话关联的应用已移除，仍可查看记录。请点击「新建对话」使用当前业务助手。')).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('button',{name:/新建对话/})[0])
+  expect(await screen.findByText('你好，我是地方饮食知识助手')).toBeTruthy()
+  expect((screen.getByLabelText('问答问题') as HTMLTextAreaElement).disabled).toBe(false)
+})

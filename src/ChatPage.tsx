@@ -38,14 +38,14 @@ export default function ChatPage({canManage=false,canConfigure=false}:{canManage
   }, [requestedApp, loadSessions])
   const application = apps.find(a => a.id === selectedApp)
   const missingModels=['llm','embedding'].filter(cap=>modelStatus?.some(m=>m.capability===cap&&(!m.configured||!m.enabled)))
-  const blockers=application?.canChat?[]:[...missingModels.map(cap=>cap==='llm'?'问答模型（LLM）尚未配置或启用':'向量模型（Embedding）尚未配置或启用'),...(application?application.published?application.unavailableReasons:[`「${application.name}」尚未发布`]:['暂无可用的已发布问答应用'])]
+  const blockers=application?.canChat?[]:[...missingModels.map(cap=>cap==='llm'?'问答模型（LLM）尚未配置或启用':'向量模型（Embedding）尚未配置或启用'),...(application?application.published?application.unavailableReasons:[`「${application.name}」尚未发布`]:[apps.some(a=>a.canChat)?'请选择一个已发布的问答应用':'暂无可用的已发布问答应用'])]
   const blockedReason=loading?'正在加载应用…':blockers.join('；')
-  function newConversation(){reset();if(!application?.canChat)message.info(blockedReason)}
+  function newConversation(){const next=application?.canChat?application:apps.find(a=>a.canChat);reset(next?.id||'');if(next)setParams({assistant:next.id});else message.info(blockedReason)}
   function reset(id = selectedApp) { setSession(''); activeSession.current = ''; setHistory([]); setAnswer(''); setPendingQuestion(''); setHits([]); setUsage(null); setStage(''); setError(''); setSelectedApp(id) }
   async function openSession(id: string) {
     try {
       const result = await request<{ messages: Message[]; assistantId: string | null }>(`/api/v1/chat/sessions/${id}`)
-      setSession(id); activeSession.current = id; setHistory(result.messages); setSelectedApp(result.assistantId || ''); setAnswer(''); setPendingQuestion(''); setHits([]); setError(result.assistantId ? '' : '这是升级前的知识库会话，可查看历史。继续提问请从已发布应用新建会话。')
+      setSession(id); activeSession.current = id; setHistory(result.messages); setSelectedApp(result.assistantId || ''); setAnswer(''); setPendingQuestion(''); setHits([]); setError(!result.assistantId ? '这是升级前的知识库会话，可查看历史。继续提问请从已发布应用新建会话。' : !apps.some(a=>a.id===result.assistantId) ? '此历史会话关联的应用已移除，仍可查看记录。请点击「新建对话」使用当前业务助手。' : '')
     } catch (e) { setError((e as Error).message) }
   }
   async function send(input = question) {
