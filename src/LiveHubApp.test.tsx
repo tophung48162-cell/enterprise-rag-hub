@@ -138,3 +138,19 @@ it('explains why a draft cannot chat and provides working setup links', async ()
   expect(await screen.findByRole('heading',{name:'模型服务'})).toBeTruthy()
   expect(screen.getByText('模型配置')).toBeTruthy()
 })
+
+it('shows the original business cards from the API and keeps acceptance libraries in a separate view', async () => {
+  const names=['特色菜知识库','企业制度与员工服务','产品与技术文档','客户服务与支持','合同与合规资料','项目交付经验库']
+  const libraries=[...names.map((name,i)=>({id:`business-${i}`,name,description:'原业务分类',department:'企业通用',color:'blue',documents:0,chunks:0,indexedDocuments:0,embedding:'text-embedding-v4',published:false,updated:'2026-12-06T00:00:00Z'})),{id:'acceptance',name:'百炼全链路验收 1206-165801',description:'合成验收资料',department:'开发验收',color:'blue',documents:2,chunks:2,indexedDocuments:2,embedding:'text-embedding-v4',published:true,updated:'2026-12-06T00:00:00Z'}]
+  mockApi({'/api/v1/knowledge?limit=200&offset=0':{items:libraries,total:libraries.length}})
+  show('/knowledge')
+  await screen.findByRole('heading',{name:names[0]},{timeout:5000})
+  expect(screen.getAllByRole('heading',{level:3}).map(h=>h.textContent)).toEqual(names)
+  expect(screen.queryByRole('button',{name:'百炼全链路验收 1206-165801'})).toBeNull()
+  expect(screen.getAllByText('待导入')).toHaveLength(6)
+  fireEvent.click(screen.getByRole('button',{name:'验收资料（1）'}))
+  expect(await screen.findByRole('button',{name:'百炼全链路验收 1206-165801'})).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'特色菜知识库'})).toBeNull()
+  fireEvent.click(screen.getByRole('button',{name:'返回业务知识库'}))
+  expect(await screen.findByRole('button',{name:'特色菜知识库'})).toBeTruthy()
+}, 15000)

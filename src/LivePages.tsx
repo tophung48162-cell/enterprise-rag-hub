@@ -10,7 +10,9 @@ import ChatPage from './ChatPage'
 import ConnectedModelServices from './ConnectedModelServices'
 import { Logs } from './RealWorkspace'
 import { canAccessPath } from './permissions'
-import type { Principal } from './serviceTypes'
+import { isAcceptanceKnowledge } from './knowledgePresentation'
+import { getAll } from './serviceTypes'
+import type { Principal, Knowledge } from './serviceTypes'
 
 export function useServiceIdentity(active: boolean) {
   const [principal, setPrincipal] = useState<Principal | null>(null)
@@ -21,8 +23,8 @@ export function useServiceIdentity(active: boolean) {
     try {
       const identity = await request<Principal>('/api/v1/access/me')
       setPrincipal(identity); setNeedsAccess(false); setError('')
-      const libraries = await request<{ total: number }>('/api/v1/knowledge?limit=1')
-      setCount(libraries.total)
+      const libraries = await getAll<Knowledge>('/api/v1/knowledge')
+      setCount(libraries.filter(k => !isAcceptanceKnowledge(k)).length)
     } catch (e) {
       setError((e as Error).message)
       if (e instanceof ApiError && e.status === 401) { setPrincipal(null); setCount(null); setNeedsAccess(true) }

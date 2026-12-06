@@ -1,0 +1,53 @@
+[
+  {
+    "name": "特色菜知识库",
+    "description": "云南传统名菜、福建饮食文化与地方菜品资料，演示 PDF、Word 解析和分块管理。",
+    "department": "示例资料",
+    "color": "blue",
+    "published": true,
+    "managed": true,
+    "chunkSize": 800,
+    "overlap": 120,
+    "strategy": "structure"
+  },
+  {
+    "name": "企业制度与员工服务",
+    "description": "统一管理人事、行政、财务制度，让每一位员工都能快速找到准确答案。",
+    "department": "人力行政",
+    "color": "blue",
+    "published": true,
+    "managed": true
+  },
+  {
+    "name": "产品与技术文档",
+    "description": "产品使用手册、API 文档、技术方案与交付标准，沉淀团队的专业知识。",
+    "department": "产品研发",
+    "color": "purple",
+    "published": true,
+    "managed": true
+  },
+  {
+    "name": "客户服务与支持",
+    "description": "汇集售前常见问题、售后处理流程和故障排查经验。",
+    "department": "客户服务",
+    "color": "orange",
+    "published": true,
+    "managed": false
+  },
+  {
+    "name": "合同与合规资料",
+    "description": "标准合同模板、合规审查指引及法务规范，为业务决策提供依据。",
+    "department": "法务合规",
+    "color": "cyan",
+    "published": false,
+    "managed": false
+  },
+  {
+    "name": "项目交付经验库",
+    "description": "项目复盘、实施案例与交付方法，将个人经验转化为组织能力。",
+    "department": "项目交付",
+    "color": "green",
+    "published": false,
+    "managed": true
+  }
+]

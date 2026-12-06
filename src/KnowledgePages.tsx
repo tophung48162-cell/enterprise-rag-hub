@@ -1,27 +1,38 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Card, Empty, Form, Input, InputNumber, Modal, Drawer, Switch, Popconfirm, Select, Space, Spin, Tabs, Tag } from 'antd'
-import { ArrowLeftOutlined, ArrowRightOutlined, DatabaseOutlined, FileTextOutlined, PlusOutlined, ScissorOutlined, SearchOutlined, SettingOutlined, EditOutlined, CheckCircleOutlined, HistoryOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Card, Empty, Form, Input, InputNumber, Modal, Drawer, Switch, Popconfirm, Select, Space, Spin, Tabs, Tag, Tooltip } from 'antd'
+import { ArrowLeftOutlined, ArrowRightOutlined, DatabaseOutlined, FileTextOutlined, PlusOutlined, ScissorOutlined, SearchOutlined, SettingOutlined, EditOutlined, CheckCircleOutlined, HistoryOutlined, NodeIndexOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import StoragePage from './StoragePage'
 import { Search } from './RealWorkspace'
 import { request, jsonBody } from './api'
 import { getAll } from './serviceTypes'
+import { businessOrder, isAcceptanceKnowledge } from './knowledgePresentation'
+import { recoverPrototypeDocuments } from './prototypeRecovery'
+import type { RecoveryReport } from './prototypeRecovery'
+import { readWorkspace, STORE_KEY } from './workspace'
 import type { Knowledge, Principal } from './serviceTypes'
 
 export function KnowledgeListPage() {
   const navigate = useNavigate(); const { message } = App.useApp(); const [items, setItems] = useState<Knowledge[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState('')
-  const [query, setQuery] = useState(''), [department, setDepartment] = useState(''), [open, setOpen] = useState(false), [busy, setBusy] = useState(false); const [form] = Form.useForm()
+  const [scope,setScope] = useState<'business'|'acceptance'>('business'); const [query, setQuery] = useState(''), [department, setDepartment] = useState(''), [open, setOpen] = useState(false), [busy, setBusy] = useState(false); const [form] = Form.useForm()
   const load = useCallback(async () => { setLoading(true); try { setItems(await getAll<Knowledge>('/api/v1/knowledge')); setError('') } catch (e) { setError((e as Error).message) } finally { setLoading(false) } }, [])
   useEffect(() => { void load() }, [load])
-  return <div className="page"><div className="page-heading"><div><h1>知识库</h1><p>管理业务资料，完成解析、分块与索引构建。</p></div><Space><Button onClick={() => void load()}>刷新</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setOpen(true) }}>新建知识库</Button></Space></div>
+  const [recovering,setRecovering]=useState(false),[recoveryProgress,setRecoveryProgress]=useState(''),[recoveryReport,setRecoveryReport]=useState<RecoveryReport|null>(null)
+  const restore = async () => { setRecovering(true);setRecoveryReport(null);try{const source=localStorage.getItem(STORE_KEY)?'本浏览器保留的原型资料':'原版源码中保留的示例资料';const report=await recoverPrototypeDocuments(readWorkspace(),source,setRecoveryProgress);setRecoveryReport(report);await load()}catch(e){message.error((e as Error).message)}finally{setRecovering(false);setRecoveryProgress('')} }
+  const acceptanceCount = items.filter(isAcceptanceKnowledge).length
+  const scoped = items.filter(k => isAcceptanceKnowledge(k) === (scope === 'acceptance')).sort((a,b) => businessOrder(a.name)-businessOrder(b.name))
+  const filtered = scoped.filter(k => k.name.includes(query) && (!department || k.department === department))
+  return <div className="page"><div className="page-heading"><div><h1>知识库</h1><p>集中管理企业知识，完成文件接入、解析分块与索引构建。</p></div><Space><Button loading={recovering} disabled={recovering} onClick={()=>void restore()}>找回原有资料</Button>{acceptanceCount > 0 && <Button type="link" onClick={()=>{setScope(scope === 'business' ? 'acceptance' : 'business');setDepartment('');setQuery('')}}>{scope === 'business' ? `验收资料（${acceptanceCount}）` : '返回业务知识库'}</Button>}<Button onClick={() => void load()}>刷新</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setOpen(true) }}>新建知识库</Button></Space></div>
+    {recovering&&<Alert className="space-bottom" type="info" title={recoveryProgress||'正在核对原有资料…'}/>}
+    {recoveryReport&&<Alert className="space-bottom" type={recoveryReport.failed.length?'warning':'info'} title={`已恢复 ${recoveryReport.restored.length} 份缓存正文，已存在 ${recoveryReport.alreadyPresent.length} 份，缺少原件/正文 ${recoveryReport.missing.length} 份`} description={<><p>恢复文本保留原型正文与修订，作为 Markdown 保存并建立真实索引；原始 PDF、Word、Excel 文件未找到的，不冒充原件。</p>{[...recoveryReport.missing,...recoveryReport.failed].map(item=><p key={item}>{item}</p>)}{recoveryReport.emptyLibraries.length>0&&<p>原型中原本没有文件：{recoveryReport.emptyLibraries.join('、')}</p>}</>}/>}
     {error && <Alert type="error" title={error} />}
-    <div className="knowledge-toolbar"><Space wrap><Input aria-label="搜索知识库" placeholder="搜索知识库名称" allowClear value={query} onChange={e => setQuery(e.target.value)} /><Select aria-label="所属部门筛选" style={{ minWidth: 150 }} value={department} onChange={setDepartment} options={[{ value: '', label: '全部部门' }, ...Array.from(new Set(items.map(k => k.department))).filter(Boolean).map(value => ({ value, label: value }))]} /></Space><span>{items.length} 个知识库</span></div>
-    <Spin spinning={loading}><div className="knowledge-grid">{items.filter(k => k.name.includes(query) && (!department || k.department === department)).map(k => <article className="knowledge-card" key={k.id}>
-      <div className="knowledge-card-head"><span className="kb-avatar color-blue"><DatabaseOutlined /></span><Tag color={k.indexedDocuments ? 'success' : 'default'}>{k.indexedDocuments ? '可检索' : '待构建索引'}</Tag></div>
-      <h3><button onClick={() => navigate(`/knowledge/${k.id}`)}>{k.name}</button></h3><p>{k.description || '暂无描述'}</p><div className="kb-labels"><Tag>{k.department || '未设置部门'}</Tag><span>{k.published ? '向授权使用者开放' : '管理范围内使用'}</span></div>
-      <div className="kb-counts"><span><FileTextOutlined /> <b>{k.documents}</b> 份文档</span><span><ScissorOutlined /> <b>{k.chunks}</b> 个分块</span></div><div className="kb-model">Embedding：{k.embedding || '尚未配置'}</div>
+    <div className="knowledge-toolbar"><Space wrap><Input prefix={<SearchOutlined />} aria-label="搜索知识库" placeholder="搜索知识库名称" allowClear value={query} onChange={e => setQuery(e.target.value)} /><Select aria-label="所属部门筛选" style={{ minWidth: 150 }} value={department} onChange={setDepartment} options={[{ value: '', label: '全部部门' }, ...Array.from(new Set(scoped.map(k => k.department))).filter(Boolean).map(value => ({ value, label: value }))]} /></Space><span>{scope === 'business' ? '全部知识库' : '验收资料'} <b>{filtered.length}</b></span></div>
+    <Spin spinning={loading}><div className="knowledge-grid">{filtered.map(k => <article className="knowledge-card" key={k.id}>
+      <div className="knowledge-card-head"><span className={`kb-avatar color-${k.color || 'blue'}`}><DatabaseOutlined /></span><Tag color={k.indexedDocuments ? 'success' : 'default'}>{k.indexedDocuments ? '可检索' : k.documents ? '待构建索引' : '待导入'}</Tag></div>
+      <h3><button onClick={() => navigate(`/knowledge/${k.id}`)}>{k.name}</button></h3><p>{k.description || '暂无描述'}</p><div className="kb-labels"><Tag variant="filled">{k.department || '未设置部门'}</Tag><span>{k.published ? '已开放问答' : '未发布'}</span></div>
+      <div className="kb-counts"><span><FileTextOutlined /> <b>{k.documents}</b> 份文档</span><span><ScissorOutlined /> <b>{k.chunks}</b> 个分块</span></div><div className="kb-model"><NodeIndexOutlined /><span>{k.embedding || '尚未配置'}</span><Tooltip title="知识库级索引模型"><InfoCircleOutlined /></Tooltip></div>
       <div className="knowledge-card-footer"><span>{new Date(k.updated).toLocaleString('zh-CN')}</span><Button type="link" onClick={() => navigate(`/knowledge/${k.id}`)}>进入知识库 <ArrowRightOutlined /></Button></div>
-    </article>)}<button className="create-kb-card" onClick={() => {form.resetFields();setOpen(true)}}><span><PlusOutlined /></span><b>创建新的知识库</b><p>为一个业务领域建立知识空间</p></button></div>{!loading && !error && !items.length && <Empty description="暂无知识库，请先新建" />}</Spin>
+    </article>)}<button className="create-kb-card" onClick={() => {form.resetFields();setOpen(true)}}><span><PlusOutlined /></span><b>创建新的知识库</b><p>为一个业务领域建立知识空间</p></button></div>{!loading && !error && !filtered.length && <Empty description={query || department ? "没有找到匹配的知识库" : scope === "acceptance" ? "暂无验收资料" : "暂无知识库，请先新建"} />}</Spin>
     <Modal title="新建知识库" open={open} confirmLoading={busy} onCancel={() => setOpen(false)} onOk={() => void (async () => {
       try { const values = await form.validateFields(); setBusy(true); const result = await request<Knowledge>('/api/v1/knowledge', jsonBody({ ...values, description: values.description || '', department: values.department || '' })); setOpen(false); navigate(`/knowledge/${result.id}`) } catch (e) { if (e instanceof Error) message.error(e.message) } finally { setBusy(false) }
     })()} okText="创建知识库"><Form form={form} layout="vertical"><Form.Item name="name" label="知识库名称" rules={[{ required: true, whitespace: true }, { max: 150 }]}><Input /></Form.Item><Form.Item name="description" label="描述" rules={[{ max: 4000 }]}><Input.TextArea /></Form.Item><Form.Item name="department" label="所属部门" rules={[{ max: 150 }]}><Input /></Form.Item></Form></Modal>
